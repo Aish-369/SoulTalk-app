@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -106,8 +107,27 @@ fun SoulTalkCompanionChatScreen(
     tts = TextToSpeech(context) { status ->
       if (status != TextToSpeech.ERROR) {
         tts?.language = Locale.getDefault()
-        tts?.setSpeechRate(0.82f) // Extra calming slowly paced cozy speech voice reply
-        tts?.setPitch(1.08f)      // Soft cute companion friendly pitch
+        tts?.setSpeechRate(0.82f)
+        tts?.setPitch(1.08f)
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+          override fun onStart(utteranceId: String?) {
+            if (utteranceId == "companion_voice") {
+              context.mainExecutor.execute { isSpeechActive = true }
+            }
+          }
+
+          override fun onDone(utteranceId: String?) {
+            if (utteranceId == "companion_voice") {
+              context.mainExecutor.execute { isSpeechActive = false }
+            }
+          }
+
+          override fun onError(utteranceId: String?) {
+            if (utteranceId == "companion_voice") {
+              context.mainExecutor.execute { isSpeechActive = false }
+            }
+          }
+        })
       }
     }
 
@@ -148,8 +168,10 @@ fun SoulTalkCompanionChatScreen(
   fun speakText(text: String) {
     tts?.stop()
     isSpeechActive = true
-    val cleanText = text.replace(Regex("[^a-zA-Z0-9\\s.,!?']"), "") // Strip complex animal emoji noise
-    tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "companion_voice")
+    // Preserve Devanagari and other Unicode letters so Marathi/Hindi speech is not stripped.
+    val cleanText = text.replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s.,!?…।॥'\\"-]"), "")
+    val result = tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "companion_voice")
+    if (result == TextToSpeech.ERROR) isSpeechActive = false
   }
 
   // Stop voice reply
@@ -362,6 +384,7 @@ fun SoulTalkCompanionChatScreen(
             WolfieThreeDCharacter(
               emotion = if (isThinking) WolfieEmotion.THINKING else wolfieCurrentEmotion,
               size = WolfieSize.MEDIUM,
+              isSpeaking = isSpeechActive,
               modifier = Modifier
                 .size(130.dp)
                 .testTag("live_3d_companion_area")
