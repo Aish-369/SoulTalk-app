@@ -11,7 +11,7 @@
 </head>
 <body>
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+import * as THREE from './three.module.js';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
@@ -98,9 +98,12 @@ for (const side of [-1, 1]) {
   cone(ear, fur, [0, 0.28, 0], 0.22, 0.72, [0, 0, 0]);
   cone(ear, innerEar, [0, 0.27, 0.105], 0.125, 0.49, [0, 0, 0]);
 
-  ball(headPivot, eyeWhite, [side * 0.255, 0.09, 0.48], [0.14, 0.17, 0.075], 20);
-  const pupil = ball(headPivot, eyeDark, [side * 0.255, 0.08, 0.545], [0.075, 0.105, 0.035], 20);
-  ball(headPivot, eyeWhite, [side * 0.23, 0.125, 0.575], [0.026, 0.032, 0.015], 12);
+  const eyeGroup = new THREE.Group();
+  headPivot.add(eyeGroup);
+  const white = ball(eyeGroup, eyeWhite, [side * 0.255, 0.09, 0.48], [0.14, 0.17, 0.075], 20);
+  const pupil = ball(eyeGroup, eyeDark, [side * 0.255, 0.08, 0.545], [0.075, 0.105, 0.035], 20);
+  const glint = ball(eyeGroup, eyeWhite, [side * 0.23, 0.125, 0.575], [0.026, 0.032, 0.015], 12);
+  eyeGroup.userData.eyeParts = { white, pupil, glint };
 }
 
 const muzzle = new THREE.Group();
@@ -152,7 +155,12 @@ function animate() {
   headPivot.rotation.y = thinking ? Math.sin(elapsed * 1.2) * 0.08 : Math.sin(elapsed * 0.55) * 0.035;
   const blink = Math.max(0, 1 - Math.abs(((elapsed + 0.35) % 3.8) - 3.72) / 0.08);
   for (const child of headPivot.children) {
-    if (child.geometry?.type === 'SphereGeometry' && child.material === eyeWhite) child.scale.y = 0.17 * (1 - blink * 0.88);
+    const eyeParts = child.userData?.eyeParts;
+    if (!eyeParts) continue;
+    const open = 1 - blink * 0.88;
+    eyeParts.white.scale.y = 0.17 * open;
+    eyeParts.pupil.scale.y = 0.105 * open;
+    eyeParts.glint.scale.y = 0.032 * open;
   }
   mouth.scale.y = currentState === 'speaking' ? 0.09 + Math.abs(Math.sin(elapsed * 8)) * 0.09 : happy ? 0.055 : 0.025;
   renderer.render(scene, camera);
