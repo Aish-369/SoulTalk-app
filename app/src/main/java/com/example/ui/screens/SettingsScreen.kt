@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -145,8 +146,8 @@ fun AIControlCenter() {
 @Composable
 fun PrivacyDataControl(onDeleteAccount: () -> Unit) {
   SettingSection(title = "🔐 Privacy & Data") {
-    SettingAction("View my data") { }
-    SettingAction("Export my data") { }
+    SettingAction("View my data", onClick = {})
+    SettingAction("Export my data", onClick = {})
     SettingAction("Remove my account", onDeleteAccount, Color(0xFFEF5350))
   }
 }
@@ -183,7 +184,7 @@ fun LanguageSettings() {
 fun DataManagement() {
   SettingSection(title = "💾 Data") {
     SettingRow("Storage used", "24.5 MB")
-    SettingAction("Clear cache") { }
+    SettingAction("Clear cache", onClick = {})
   }
 }
 
@@ -282,17 +283,4 @@ fun TrustfulConfirmationDialog(
   )
 }
 
-@Composable
-fun ExportDataDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Export your data", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
-    text = { Text("Your data will be exported as a JSON file.", style = MaterialTheme.typography.bodyMedium) },
-    confirmButton = {
-      TextButton(onClick = onConfirm) { Text("Export", fontWeight = FontWeight.Bold) }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Cancel") }
-    }
-  )
-}
+
