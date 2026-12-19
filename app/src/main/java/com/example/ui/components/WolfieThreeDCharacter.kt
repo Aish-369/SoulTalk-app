@@ -97,6 +97,13 @@ fun WolfieThreeDCharacter(
                     setSupportMultipleWindows(false)
                 }
                 view.webViewClient = object : WebViewClientCompat() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest
+                    ): Boolean {
+                        return request.url.host != "appassets.androidplatform.net"
+                    }
+
                     override fun shouldInterceptRequest(
                         view: WebView,
                         request: android.webkit.WebResourceRequest
@@ -108,7 +115,7 @@ fun WolfieThreeDCharacter(
                         view: WebView,
                         detail: android.webkit.RenderProcessGoneDetail
                     ): Boolean {
-                        view.post { rendererReady = false }
+                        view.post { if (webViewRef.value === view) rendererReady = false }
                         return true
                     }
                 }
@@ -116,7 +123,7 @@ fun WolfieThreeDCharacter(
                 view.addJavascriptInterface(object {
                     @JavascriptInterface
                     fun onReady() {
-                        view.post { rendererReady = true }
+                        view.post { if (webViewRef.value === view) rendererReady = true }
                     }
                 }, "SoulTalkBridge")
 
