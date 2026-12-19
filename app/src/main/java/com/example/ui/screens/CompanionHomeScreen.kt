@@ -36,7 +36,7 @@ import com.example.data.database.UserEntity
 import com.example.data.repository.CompanionRepository
 import com.example.ui.theme.*
 import com.example.ui.theme.WolfieVoiceLines
-import com.example.ui.components.WolfieCharacter
+import com.example.ui.components.WolfieThreeDCharacter
 import com.example.ui.components.WolfieEmotion
 import com.example.ui.components.WolfieSize
 import kotlinx.coroutines.delay
@@ -565,7 +565,7 @@ fun InteractiveCompanion(
           .zIndex(1f),
         contentAlignment = Alignment.Center
       ) {
-        WolfieCharacter(
+        WolfieThreeDCharacter(
           emotion = currentEmotion,
           size = WolfieSize.LARGE,
           modifier = Modifier.size(200.dp)
