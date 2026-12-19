@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -200,7 +201,7 @@ fun ParallaxBackground(scrollOffset: Float) {
       val particleOffset by rememberInfiniteTransition(label = "particle_$index").animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = infiniteRepeatable(animation = tween(6000 + index * 500, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "particle_$index")
       val angle = (index * 45).toDouble()
       val radius = 150.dp
-      Box(modifier = Modifier.offset(x = (radius.value * kotlin.math.cos(kotlin.math.Math.toRadians(angle))).dp, y = (radius.value * kotlin.math.sin(kotlin.math.Math.toRadians(angle)) + parallaxOffset).dp).size(6.dp).clip(CircleShape).background(SageGreen.copy(alpha = 0.2f)))
+      Box(modifier = Modifier.offset(x = (radius.value * kotlin.math.cos(java.lang.Math.toRadians(angle))).dp, y = (radius.value * kotlin.math.sin(kotlin.math.Math.toRadians(angle)) + parallaxOffset).dp).size(6.dp).clip(CircleShape).background(SageGreen.copy(alpha = 0.2f)))
     }
   }
 }
@@ -429,8 +430,8 @@ fun CompanionReactionOverlay(reaction: CompanionReaction, onDismiss: () -> Unit)
       Box(modifier = Modifier.scale(scale).alpha(alpha), contentAlignment = Alignment.Center) {
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
           Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(when (reaction) { CompanionReaction.SMILE -> "😊"; CompanionReaction.SUPPORTIVE -> "🤗"; CompanionReaction.PROUD -> "🥰"; CompanionReaction.REFLECTIVE -> "🤔"; CompanionReaction.CELEBRATORY -> "🎉" }, style = MaterialTheme.typography.displayLarge, fontSize = 64.sp)
-            Text(when (reaction) { CompanionReaction.SMILE -> "Such a happy moment!"; CompanionReaction.SUPPORTIVE -> "I'm here with you through this."; CompanionReaction.PROUD -> "I'm so proud of your growth!"; CompanionReaction.REFLECTIVE -> "This moment shaped who you are."; CompanionReaction.CELEBRATORY -> "You've come so far!" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
+            Text(when (reaction) { CompanionReaction.SMILE -> "😊"; CompanionReaction.JUMP -> "🎉"; CompanionReaction.WAG_TAIL -> "💨"; CompanionReaction.WAVE -> "👋"; CompanionReaction.HEART -> "❤️"; CompanionReaction.SUPPORTIVE -> "🤗"; CompanionReaction.PROUD -> "🥰"; CompanionReaction.REFLECTIVE -> "🤔"; CompanionReaction.CELEBRATORY -> "🎉" }, style = MaterialTheme.typography.displayLarge, fontSize = 64.sp)
+            Text(when (reaction) { CompanionReaction.SMILE -> "Such a happy moment!"; CompanionReaction.JUMP -> "A little burst of joy!"; CompanionReaction.WAG_TAIL -> "I'm glad we're together!"; CompanionReaction.WAVE -> "Hello, friend!"; CompanionReaction.HEART -> "You matter."; CompanionReaction.SUPPORTIVE -> "I'm here with you through this."; CompanionReaction.PROUD -> "I'm so proud of your growth!"; CompanionReaction.REFLECTIVE -> "This moment shaped who you are."; CompanionReaction.CELEBRATORY -> "You've come so far!" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
           }
         }
       }
