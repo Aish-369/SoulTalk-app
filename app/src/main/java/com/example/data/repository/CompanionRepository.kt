@@ -14,6 +14,7 @@ import com.example.data.database.CompanionCustomizationEntity
 import com.example.data.database.TimelineEventEntity
 import com.example.data.database.UserPreferencesEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
@@ -328,6 +329,7 @@ class CompanionRepository(
   suspend fun clearCompanionData() = withContext(Dispatchers.IO) {
     companionDao.clearUsers()
     companionDao.clearProgress()
+    companionDao.clearTimelineEvents()
   }
 
   suspend fun startVoiceSession(voicePersonality: String): VoiceStartResponse = withContext(Dispatchers.IO) {
@@ -1063,13 +1065,6 @@ class CompanionRepository(
       Log.w("CompanionRepository", "Remote profile export failed: ${e.localizedMessage}")
       null
     }
-  }
-
-  suspend fun clearCompanionData() = withContext(Dispatchers.IO) {
-    companionDao.clearUsers()
-    companionDao.clearProgress()
-    companionDao.clearTimelineEvents()
-    // Clear other tables as needed
   }
 
   // --- SETTINGS FEATURES ---
