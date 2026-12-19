@@ -76,19 +76,25 @@ export const CompanionChatScreen: React.FC<CompanionChatScreenProps> = ({
   const handleClearChat = async () => {
     stopSpeaking();
     try {
-      await authenticatedFetch('/api/data/delete', { method: 'DELETE' });
-    } catch (e) {}
-    setMessages([
-      {
-        id: Date.now(),
-        role: 'companion',
-        message: `Chat history cleared. 🌸 I am here with a fresh, safe space whenever you wish to talk.`,
-        emotion: 'SUPPORTIVE',
-        created_at: Date.now()
+      const response = await authenticatedFetch('/api/chat/history', { method: 'DELETE' });
+      if (!response.ok) {
+        throw new Error(`Chat history deletion failed with status ${response.status}`);
       }
-    ]);
-    setShowClearConfirm(false);
-  }; // Disabled by default as per user preference
+
+      setMessages([
+        {
+          id: Date.now(),
+          role: 'companion',
+          message: `Chat history cleared. 🌸 I am here with a fresh, safe space whenever you wish to talk.`,
+          emotion: 'SUPPORTIVE',
+          created_at: Date.now()
+        }
+      ]);
+      setShowClearConfirm(false);
+    } catch (error) {
+      console.error('[Chat] Unable to clear chat history:', error);
+    }
+  };
   const [companionEmotion, setCompanionEmotion] = useState<WolfieEmotion>('LISTENING');
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
