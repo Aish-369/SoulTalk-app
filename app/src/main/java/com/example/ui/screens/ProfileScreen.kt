@@ -343,9 +343,9 @@ fun EmotionalSnapshot() {
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          TrendBar(label = "Calm", value = 0.7f, color = SageGreen)
-          TrendBar(label = "Happy", value = 0.5f, color = SoftSkyBlue)
-          TrendBar(label = "Stress", value = 0.2f, color = SoftLavender)
+          TrendBar(label = "Calm", value = 0.7f, color = SageGreen, modifier = Modifier.weight(1f))
+          TrendBar(label = "Happy", value = 0.5f, color = SoftSkyBlue, modifier = Modifier.weight(1f))
+          TrendBar(label = "Stress", value = 0.2f, color = SoftLavender, modifier = Modifier.weight(1f))
         }
         
         Text(
@@ -359,9 +359,9 @@ fun EmotionalSnapshot() {
 }
 
 @Composable
-fun TrendBar(label: String, value: Float, color: Color) {
+fun TrendBar(label: String, value: Float, color: Color, modifier: Modifier = Modifier) {
   Column(
-    modifier = Modifier.weight(1f),
+    modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(4.dp)
   ) {
     Text(
