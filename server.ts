@@ -639,6 +639,13 @@ async function startServer() {
     res.json(formatted);
   });
 
+  // Clear only the current user's chat history; preserve all other account data.
+  app.delete(['/api/chat/history', '/chat/history'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    await dbService.deleteChatHistory(currentUser.id);
+    res.json({ success: true, message: 'Chat history cleared.' });
+  });
+
   // Core Chat / Companion Send Handler (Strictly User-Scoped & Rate-Limited)
   const handleChat = async (req: AuthenticatedRequest, res: express.Response) => {
     const currentUser = await resolveOrCreateUser(req);
