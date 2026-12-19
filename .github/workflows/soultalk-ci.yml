@@ -35,7 +35,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@v4
 
       - name: Build Android app and run unit tests
-        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+        run: chmod +x ./gradlew && ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
 
   backend-and-web:
     name: TypeScript validation and production bundle
