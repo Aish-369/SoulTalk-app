@@ -37,6 +37,17 @@ jobs:
       - name: Build Android app and run unit tests
         run: chmod +x ./gradlew && ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
 
+      - name: Run 3D WebView instrumentation test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+
   backend-and-web:
     name: TypeScript validation and production bundle
     runs-on: ubuntu-latest
