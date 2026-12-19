@@ -201,7 +201,7 @@ fun ParallaxBackground(scrollOffset: Float) {
       val particleOffset by rememberInfiniteTransition(label = "particle_$index").animateFloat(initialValue = 0f, targetValue = 360f, animationSpec = infiniteRepeatable(animation = tween(6000 + index * 500, easing = LinearEasing), repeatMode = RepeatMode.Restart), label = "particle_$index")
       val angle = (index * 45).toDouble()
       val radius = 150.dp
-      Box(modifier = Modifier.offset(x = (radius.value * kotlin.math.cos(java.lang.Math.toRadians(angle))).dp, y = (radius.value * kotlin.math.sin(kotlin.math.Math.toRadians(angle)) + parallaxOffset).dp).size(6.dp).clip(CircleShape).background(SageGreen.copy(alpha = 0.2f)))
+      Box(modifier = Modifier.offset(x = (radius.value * kotlin.math.cos(java.lang.Math.toRadians(angle))).dp, y = (radius.value * kotlin.math.sin(java.lang.Math.toRadians(angle)) + parallaxOffset).dp).size(6.dp).clip(CircleShape).background(SageGreen.copy(alpha = 0.2f)))
     }
   }
 }
