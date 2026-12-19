@@ -94,9 +94,10 @@ fun SoulTalkMoodTrackingHubScreen(
 
         // Default calendar selection to today or latest log
         if (logs.isNotEmpty()) {
-          selectedCalendarLog = logs.first()
+          val latestLog = logs.first()
+          selectedCalendarLog = latestLog
           val sdf = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
-          selectedCalendarDateStr = sdf.format(Date(selectedCalendarLog.created_at))
+          selectedCalendarDateStr = sdf.format(Date(latestLog.created_at))
         }
       } catch (e: Exception) {
         Log.e("MoodHubScreen", "Failed to retrieve mood records: ${e.localizedMessage}")
