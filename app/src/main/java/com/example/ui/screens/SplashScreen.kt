@@ -71,6 +71,7 @@ enum class ScreenState {
 fun SoulTalkApp() {
   val context = LocalContext.current
   val repository = remember { AppContainer.getRepository(context) }
+  val scope = rememberCoroutineScope()
   var currentScreen by remember { mutableStateOf(ScreenState.Splash) }
 
   Box(
@@ -95,8 +96,8 @@ fun SoulTalkApp() {
       }
       ScreenState.Onboarding -> {
         SoulTalkOnboardingScreen(onOnboardingFinished = {
-          // Auto-initialize Wolfie and skip companion selection
-          LaunchedEffect(Unit) {
+          // Initialize Wolfie after onboarding without invoking a composable effect in a callback.
+          scope.launch {
             repository.initializeWolfie("Wolfie")
             currentScreen = ScreenState.LoginSignup
           }
