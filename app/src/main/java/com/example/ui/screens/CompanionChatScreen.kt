@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -112,19 +114,19 @@ fun SoulTalkCompanionChatScreen(
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
           override fun onStart(utteranceId: String?) {
             if (utteranceId == "companion_voice") {
-              context.mainExecutor.execute { isSpeechActive = true }
+              Handler(Looper.getMainLooper()).post { isSpeechActive = true }
             }
           }
 
           override fun onDone(utteranceId: String?) {
             if (utteranceId == "companion_voice") {
-              context.mainExecutor.execute { isSpeechActive = false }
+              Handler(Looper.getMainLooper()).post { isSpeechActive = false }
             }
           }
 
           override fun onError(utteranceId: String?) {
             if (utteranceId == "companion_voice") {
-              context.mainExecutor.execute { isSpeechActive = false }
+              Handler(Looper.getMainLooper()).post { isSpeechActive = false }
             }
           }
         })
@@ -169,7 +171,7 @@ fun SoulTalkCompanionChatScreen(
     tts?.stop()
     isSpeechActive = true
     // Preserve Devanagari and other Unicode letters so Marathi/Hindi speech is not stripped.
-    val cleanText = text.replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s.,!?…।॥'\\"-]"), "")
+    val cleanText = text.replace(Regex("[^\p{L}\p{M}\p{N}\s.,!?…।॥'-]"), "")
     val result = tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "companion_voice")
     if (result == TextToSpeech.ERROR) isSpeechActive = false
   }
