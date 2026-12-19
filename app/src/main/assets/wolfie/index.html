@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="color-scheme" content="light">
+  <style>
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:transparent; }
+    canvas { display:block; width:100%; height:100%; outline:none; }
+  </style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
+camera.position.set(0, 1.72, 5.35);
+camera.lookAt(0, 1.12, 0);
+
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x000000, 0);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xc7c8d6, 2.1));
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+keyLight.position.set(-3, 5, 4);
+scene.add(keyLight);
+const fillLight = new THREE.DirectionalLight(0xdce7ff, 0.8);
+fillLight.position.set(3, 2, -3);
+scene.add(fillLight);
+
+const fur = new THREE.MeshStandardMaterial({ color: 0x8d929f, roughness: 0.88 });
+const furLight = new THREE.MeshStandardMaterial({ color: 0xb8bbc5, roughness: 0.9 });
+const cream = new THREE.MeshStandardMaterial({ color: 0xf0e9df, roughness: 0.92 });
+const innerEar = new THREE.MeshStandardMaterial({ color: 0xc98e91, roughness: 0.9 });
+const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.35 });
+const eyeDark = new THREE.MeshStandardMaterial({ color: 0x20283a, roughness: 0.24 });
+const noseMat = new THREE.MeshStandardMaterial({ color: 0x252632, roughness: 0.48 });
+const mouthMat = new THREE.MeshStandardMaterial({ color: 0x5a3940, roughness: 0.8 });
+
+const wolf = new THREE.Group();
+scene.add(wolf);
+
+function ball(parent, material, position, scale, segments=24) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, segments, Math.max(12, segments/2)), material);
+  mesh.position.set(...position);
+  mesh.scale.set(...scale);
+  parent.add(mesh);
+  return mesh;
+}
+function cone(parent, material, position, radius, height, rotation) {
+  const mesh = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 24), material);
+  mesh.position.set(...position);
+  mesh.rotation.set(...rotation);
+  parent.add(mesh);
+  return mesh;
+}
+
+// Soft, original low-poly-inspired wolf silhouette built from real 3D meshes.
+const body = new THREE.Group();
+wolf.add(body);
+ball(body, fur, [0, 0.82, -0.12], [0.72, 0.55, 1.02]);
+ball(body, cream, [0, 0.77, 0.58], [0.47, 0.46, 0.42]);
+for (const side of [-1, 1]) {
+  const leg = new THREE.Group();
+  leg.position.set(side * 0.43, 0.48, 0.35);
+  body.add(leg);
+  ball(leg, fur, [0, -0.19, 0], [0.19, 0.39, 0.2]);
+  ball(leg, furLight, [0, -0.39, 0.07], [0.22, 0.14, 0.25]);
+  const rearLeg = new THREE.Group();
+  rearLeg.position.set(side * 0.43, 0.48, -0.65);
+  body.add(rearLeg);
+  ball(rearLeg, fur, [0, -0.16, 0], [0.2, 0.35, 0.22]);
+  ball(rearLeg, furLight, [0, -0.36, 0.08], [0.22, 0.14, 0.24]);
+}
+
+const tail = new THREE.Group();
+tail.position.set(0, 1.02, -0.98);
+tail.rotation.x = -0.5;
+body.add(tail);
+ball(tail, fur, [0, 0.12, -0.26], [0.2, 0.2, 0.48]);
+ball(tail, furLight, [0, 0.2, -0.58], [0.17, 0.17, 0.22]);
+
+const headPivot = new THREE.Group();
+headPivot.position.set(0, 1.55, 0.52);
+wolf.add(headPivot);
+ball(headPivot, fur, [0, 0, 0], [0.66, 0.61, 0.57], 32);
+ball(headPivot, furLight, [0, -0.24, 0.39], [0.43, 0.31, 0.28]);
+
+for (const side of [-1, 1]) {
+  const ear = new THREE.Group();
+  ear.position.set(side * 0.43, 0.43, -0.01);
+  ear.rotation.z = side * -0.13;
+  headPivot.add(ear);
+  cone(ear, fur, [0, 0.28, 0], 0.22, 0.72, [0, 0, 0]);
+  cone(ear, innerEar, [0, 0.27, 0.105], 0.125, 0.49, [0, 0, 0]);
+
+  ball(headPivot, eyeWhite, [side * 0.255, 0.09, 0.48], [0.14, 0.17, 0.075], 20);
+  const pupil = ball(headPivot, eyeDark, [side * 0.255, 0.08, 0.545], [0.075, 0.105, 0.035], 20);
+  ball(headPivot, eyeWhite, [side * 0.23, 0.125, 0.575], [0.026, 0.032, 0.015], 12);
+}
+
+const muzzle = new THREE.Group();
+muzzle.position.set(0, -0.19, 0.51);
+headPivot.add(muzzle);
+ball(muzzle, cream, [-0.13, -0.015, 0.08], [0.22, 0.17, 0.22]);
+ball(muzzle, cream, [0.13, -0.015, 0.08], [0.22, 0.17, 0.22]);
+ball(muzzle, noseMat, [0, 0.105, 0.26], [0.14, 0.105, 0.11], 20);
+const mouth = ball(muzzle, mouthMat, [0, -0.15, 0.235], [0.105, 0.025, 0.025], 16);
+
+const floorShadow = new THREE.Mesh(
+  new THREE.CircleGeometry(0.9, 40),
+  new THREE.MeshBasicMaterial({ color: 0x78839a, transparent: true, opacity: 0.10 })
+);
+floorShadow.rotation.x = -Math.PI / 2;
+floorShadow.position.y = 0.015;
+floorShadow.scale.set(1.1, 0.55, 1);
+wolf.add(floorShadow);
+
+let currentState = 'listening';
+window.setWolfieState = (state) => {
+  const allowed = ['listening', 'thinking', 'happy', 'celebrating', 'meditating', 'sleeping', 'typing', 'supportive', 'speaking'];
+  currentState = allowed.includes(state) ? state : 'listening';
+};
+
+const clock = new THREE.Clock();
+let elapsed = 0;
+function resize() {
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize, { passive: true });
+resize();
+
+function animate() {
+  const delta = Math.min(clock.getDelta(), 0.05);
+  elapsed += delta;
+  const thinking = currentState === 'thinking' || currentState === 'typing';
+  const happy = currentState === 'happy' || currentState === 'celebrating';
+  const sleeping = currentState === 'sleeping' || currentState === 'meditating';
+  wolf.position.y = Math.sin(elapsed * 1.8) * (sleeping ? 0.018 : 0.035);
+  body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.018;
+  tail.rotation.x = -0.5 + Math.sin(elapsed * (happy ? 5.5 : 2.1)) * (happy ? 0.34 : 0.12);
+  tail.rotation.z = Math.sin(elapsed * 2.3) * 0.12;
+  headPivot.rotation.z = thinking ? -0.12 : Math.sin(elapsed * 0.8) * 0.025;
+  headPivot.rotation.y = thinking ? Math.sin(elapsed * 1.2) * 0.08 : Math.sin(elapsed * 0.55) * 0.035;
+  const blink = Math.max(0, 1 - Math.abs(((elapsed + 0.35) % 3.8) - 3.72) / 0.08);
+  for (const child of headPivot.children) {
+    if (child.geometry?.type === 'SphereGeometry' && child.material === eyeWhite) child.scale.y = 0.17 * (1 - blink * 0.88);
+  }
+  mouth.scale.y = currentState === 'speaking' ? 0.09 + Math.abs(Math.sin(elapsed * 8)) * 0.09 : happy ? 0.055 : 0.025;
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(animate);
+window.SoulTalkBridge?.onReady?.();
+
+window.addEventListener('pagehide', () => {
+  renderer.setAnimationLoop(null);
+  renderer.dispose();
+});
+</script>
+</body>
+</html>
