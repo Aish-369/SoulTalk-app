@@ -366,11 +366,11 @@ var passwordInput by remember { mutableStateOf("") }
                 .padding(bottom = 16.dp)
                 .testTag("full_name_input"),
               placeholder = {
-    Text(
-        "E.g. Aishwarya",
-        color = SoftSlate.copy(alpha = 0.6f)
-    )
-}
+                Text(
+                  "E.g. Aishwarya",
+                  color = SoftSlate.copy(alpha = 0.6f)
+                )
+              },
               shape = RoundedCornerShape(16.dp),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = SageGreen,
