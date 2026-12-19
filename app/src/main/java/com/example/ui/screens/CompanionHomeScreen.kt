@@ -1140,7 +1140,7 @@ fun LevelUpCelebration(
           modifier = Modifier
             .offset(
               x = (radius.value * kotlin.math.cos(java.lang.Math.toRadians(angle))).dp,
-              y = (radius.value * kotlin.math.sin(kotlin.math.Math.toRadians(angle))).dp
+              y = (radius.value * kotlin.math.sin(java.lang.Math.toRadians(angle))).dp
             )
         ) {
           Text(
