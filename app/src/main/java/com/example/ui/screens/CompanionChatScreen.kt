@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AppContainer
 import com.example.data.api.*
 import com.example.ui.theme.*
-import com.example.ui.components.WolfieCharacter
+import com.example.ui.components.WolfieThreeDCharacter
 import com.example.ui.components.WolfieEmotion
 import com.example.ui.components.WolfieSize
 import androidx.compose.foundation.BorderStroke
@@ -359,10 +359,9 @@ fun SoulTalkCompanionChatScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()
           ) {
-            CompanionInteractiveGraphicsCanvas(
-              companionType = companionType,
-              emotion = detectedEmotionState,
-              isThinking = isThinking,
+            WolfieThreeDCharacter(
+              emotion = if (isThinking) WolfieEmotion.THINKING else wolfieCurrentEmotion,
+              size = WolfieSize.MEDIUM,
               modifier = Modifier
                 .size(130.dp)
                 .testTag("live_3d_companion_area")
