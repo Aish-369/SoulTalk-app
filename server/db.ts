@@ -635,6 +635,15 @@ class NeonDatabaseService {
     return res.rows.map(mapChatMessage);
   }
 
+  /**
+   * Deletes only the authenticated user's chat messages.
+   * Profile, settings, memories, mood logs, and other personal data remain intact.
+   */
+  public async deleteChatHistory(userId: string): Promise<void> {
+    const pool = this.getPool();
+    await pool.query('DELETE FROM chat_messages WHERE user_id = $1;', [userId]);
+  }
+
   // --- MOOD METHODS (USER-SCOPED) ---
   public async addMoodLog(
     userId: string,
