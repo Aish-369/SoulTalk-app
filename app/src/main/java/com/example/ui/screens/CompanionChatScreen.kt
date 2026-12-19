@@ -171,7 +171,7 @@ fun SoulTalkCompanionChatScreen(
     tts?.stop()
     isSpeechActive = true
     // Preserve Devanagari and other Unicode letters so Marathi/Hindi speech is not stripped.
-    val cleanText = text.replace(Regex("[^\p{L}\p{M}\p{N}\s.,!?…।॥'-]"), "")
+    val cleanText = text.replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s.,!?…।॥'-]"), "")
     val result = tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "companion_voice")
     if (result == TextToSpeech.ERROR) isSpeechActive = false
   }
