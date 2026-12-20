@@ -54,6 +54,10 @@ data class RefreshResponse(
   val refresh_token: String
 )
 
+data class LogoutResponse(
+  val success: Boolean
+)
+
 data class UserDto(
   val id: Int,
   val name: String,
@@ -80,6 +84,9 @@ interface AuthApiService {
 
   @POST("auth/refresh")
   suspend fun refreshTokens(@Body request: RefreshRequest): RefreshResponse
+
+  @POST("auth/logout")
+  suspend fun logout(@Body request: RefreshRequest): LogoutResponse
 
   companion object {
     fun create(baseUrl: String = ApiConfig.baseUrl): AuthApiService {
