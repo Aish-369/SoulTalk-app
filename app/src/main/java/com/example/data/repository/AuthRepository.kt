@@ -86,9 +86,11 @@ class AuthRepository(
     )
     companionDao.insertUser(localUser)
 
-    SecureStorage.setAccessToken(response.access_token)
-    SecureStorage.setRefreshToken(response.refresh_token)
-    SecureStorage.setUserId(userDto.id.toString())
+    SecureStorage.setSession(
+      response.access_token,
+      response.refresh_token,
+      userDto.id.toString()
+    )
     return true
   }
 
