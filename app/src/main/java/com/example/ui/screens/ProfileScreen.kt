@@ -194,8 +194,13 @@ fun ProfileScreen(
       DeleteDataConfirmationDialog(
         onConfirm = {
           scope.launch {
-            repository.clearCompanionData()
+            val deleted = repository.deleteAccountAndClearLocal()
             showDeleteConfirmation = false
+            if (deleted) {
+              onLogout()
+            } else {
+              showDeleteConfirmation = true
+            }
           }
         },
         onDismiss = { showDeleteConfirmation = false }
@@ -912,7 +917,7 @@ fun PrivacyControl(
         PrivacyOption(
           icon = Icons.Default.Delete,
           label = "Delete All Data",
-          description = "Permanently remove all your data",
+          description = "Permanently delete your SoulTalk account and server data",
           onClick = onDeleteData,
           color = Color(0xFFEF5350)
         )
@@ -1126,7 +1131,7 @@ fun DeleteDataConfirmationDialog(
     },
     text = {
       Text(
-        text = "This will permanently delete all your data including mood logs, journal entries, chat history, and companion progress. This action cannot be undone.",
+        text = "This permanently deletes your SoulTalk account and its server-side personal data, including chat history, mood logs, memories, and settings. You will be signed out. This action cannot be undone.",
         style = MaterialTheme.typography.bodyMedium
       )
     },
