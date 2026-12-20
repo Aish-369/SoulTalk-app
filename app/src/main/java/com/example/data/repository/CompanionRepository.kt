@@ -680,24 +680,40 @@ class CompanionRepository(
     }
   }
 
+  private suspend fun syncSettings(request: SettingsUpdateRequest) {
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    if (accessToken.isBlank()) return
+    try {
+      apiService.updateSettings("Bearer $accessToken", request)
+    } catch (error: Exception) {
+      // Local preferences remain available offline; a later settings refresh can reconcile them.
+      Log.w("CompanionRepository", "Remote settings sync failed: ${error.javaClass.simpleName}")
+    }
+  }
+
   suspend fun updateNotificationsEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
     companionDao.updateNotificationsEnabled(userId, enabled)
+    syncSettings(SettingsUpdateRequest(notifications_enabled = enabled))
   }
 
   suspend fun updateMoodReminders(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
     companionDao.updateMoodReminders(userId, enabled)
+    syncSettings(SettingsUpdateRequest(mood_reminders = enabled))
   }
 
   suspend fun updateJournalReminders(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
     companionDao.updateJournalReminders(userId, enabled)
+    syncSettings(SettingsUpdateRequest(journal_reminders = enabled))
   }
 
   suspend fun updateVoiceEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
     companionDao.updateVoiceEnabled(userId, enabled)
+    syncSettings(SettingsUpdateRequest(voice_enabled = enabled))
   }
 
   suspend fun updateBiometricEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
     companionDao.updateBiometricEnabled(userId, enabled)
+    syncSettings(SettingsUpdateRequest(biometric_enabled = enabled))
   }
 
   suspend fun updateAITone(aiTone: String, userId: Int = 1) = withContext(Dispatchers.IO) {
