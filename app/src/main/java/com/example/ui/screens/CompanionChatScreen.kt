@@ -342,7 +342,7 @@ fun SoulTalkCompanionChatScreen(
         },
         actions = {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (incognitoMode) "Incognito" else "Private", fontSize = 10.sp, color = if (incognitoMode) SoftLavender else QuietCharcoal.copy(alpha = 0.6f))
+            Text(if (incognitoMode) "Not saved" else "Saved", fontSize = 10.sp, color = if (incognitoMode) SoftLavender else QuietCharcoal.copy(alpha = 0.6f))
             Switch(
               checked = incognitoMode,
               onCheckedChange = { enabled ->
