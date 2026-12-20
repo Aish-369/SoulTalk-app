@@ -452,6 +452,49 @@ class NeonDatabaseService {
     return res.rows.length > 0;
   }
 
+  /**
+   * Atomically consumes the current refresh token and stores its replacement.
+   * If the replacement insert fails, PostgreSQL rolls back the revocation too.
+   */
+  public async rotateRefreshToken(
+    userId: string,
+    currentTokenHash: string,
+    nextTokenId: string,
+    nextTokenHash: string,
+    nextExpiresAt: number
+  ): Promise<boolean> {
+    const pool = this.getPool();
+    const now = Date.now();
+    const sql = `
+      WITH consumed AS (
+        UPDATE refresh_tokens
+        SET revoked = TRUE
+        WHERE user_id = $1
+          AND token_hash = $2
+          AND revoked = FALSE
+          AND expires_at > $3
+        RETURNING id
+      ),
+      inserted AS (
+        INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked, created_at)
+        SELECT $4, $1, $5, $6, FALSE, $7
+        FROM consumed
+        RETURNING id
+      )
+      SELECT EXISTS (SELECT 1 FROM inserted) AS rotated;
+    `;
+    const result = await pool.query(sql, [
+      userId,
+      currentTokenHash,
+      BigInt(now),
+      nextTokenId,
+      nextTokenHash,
+      BigInt(nextExpiresAt),
+      BigInt(now)
+    ]);
+    return result.rows[0]?.rotated === true;
+  }
+
   public async revokeRefreshToken(tokenHash: string): Promise<void> {
     const pool = this.getPool();
     const sql = `UPDATE refresh_tokens SET revoked = TRUE WHERE token_hash = $1;`;
