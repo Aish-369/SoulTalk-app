@@ -323,6 +323,35 @@ var passwordInput by remember { mutableStateOf("") }
             }
           }
 
+          TextButton(
+            onClick = {
+              if (isAuthenticating) return@TextButton
+              isAuthenticating = true
+              authErrorMessage = ""
+              coroutineScope.launch {
+                try {
+                  if (authRepo.loginAsGuest()) {
+                    triggerSuccessfulFlow()
+                  } else {
+                    companionAnimState = CompanionAnimState.Idle
+                    authErrorMessage = "Guest access is temporarily unavailable. Please try again."
+                  }
+                } finally {
+                  isAuthenticating = false
+                }
+              }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("continue_as_guest_button"),
+            enabled = !isAuthenticating
+          ) {
+            Text(
+              text = "Continue as guest",
+              fontFamily = PoppinsFamily,
+              fontWeight = FontWeight.SemiBold,
+              color = SageGreen
+            )
+          }
+
           Spacer(modifier = Modifier.height(20.dp))
 
           // CUSTOM EMOTIONAL OR SEPARATOR BLOCK
