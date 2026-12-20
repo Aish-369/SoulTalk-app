@@ -47,17 +47,17 @@ export interface AnalyticsAggregateMetrics {
   totalMessagesSent: number;
   totalSessions: number;
   averageMessagesPerSession: number;
-  averageSessionDurationSec: number;
-  retention1DayPct: number;
-  retention7DayPct: number;
-  retention30DayPct: number;
+  averageSessionDurationSec: number | null;
+  retention1DayPct: number | null;
+  retention7DayPct: number | null;
+  retention30DayPct: number | null;
   voiceUsageCount: number;
   moodFeatureUsageCount: number;
   chatAbandonmentCount: number;
   totalCrashes: number;
-  crashRatePct: number;
+  crashRatePct: number | null;
   apiFailureCount: number;
-  apiSuccessRatePct: number;
+  apiSuccessRatePct: number | null;
   subscriptionConversions: number;
   featureUsageBreakdown: Record<string, number>;
 }
@@ -241,7 +241,7 @@ class AnalyticsManager {
     }
   }
 
-  public trackSuccessfulAiResponse(latencyMs: number, ragExemplarsCount: number, emotion: string) {
+  public trackSuccessfulAiResponse(latencyMs: number, ragExemplarsCount: number, _emotion: string) {
     if (!localStorage.getItem(STORAGE_KEYS.FIRST_AI_RECORDED)) {
       localStorage.setItem(STORAGE_KEYS.FIRST_AI_RECORDED, 'true');
       this.track('first_ai_response', { latencyBucketMs: latencyMs < 1000 ? '<1s' : latencyMs < 3000 ? '1-3s' : '>3s' });
@@ -261,7 +261,7 @@ class AnalyticsManager {
     this.track('voice_usage', { mode, durationSec });
   }
 
-  public trackMoodFeatureUsage(action: 'log_entry' | 'weather_view' | 'trend_explore', mood?: string) {
+  public trackMoodFeatureUsage(action: 'log_entry' | 'weather_view' | 'trend_explore', _mood?: string) {
     this.track('mood_feature_usage', { action });
   }
 
@@ -271,11 +271,11 @@ class AnalyticsManager {
     }
   }
 
-  public trackApiFailure(endpoint: string, statusCode: number, reason: string) {
+  public trackApiFailure(_endpoint: string, statusCode: number, _reason: string) {
     this.track('api_failure', { statusCode });
   }
 
-  public trackCrash(errorMsg: string, file?: string) {
+  public trackCrash(_errorMsg: string, _file?: string) {
     this.track('crash_rate');
   }
 
