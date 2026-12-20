@@ -418,28 +418,66 @@ async function startServer() {
     });
   });
 
-  // Google OAuth Login / Sync
+  // Google OAuth Login / Sync. Never trust client-supplied email/name without verifying the ID token.
   app.post(['/api/auth/google', '/auth/google'], async (req, res) => {
-    const {
-      companion_name = 'Wolfie',
-      companion_type = 'wolfie_guardian',
-      personality_type = 'Gentle Friend'
-    } = req.body;
-    const email = req.body.email ? String(req.body.email).toLowerCase().trim() : `google_${crypto.randomBytes(6).toString('hex')}@soultalk.app`;
-    const name = req.body.name || 'Google Friend';
+    const idToken = typeof req.body?.id_token === 'string' ? req.body.id_token.trim() : '';
+    const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
 
-    let user = await dbService.getUserByEmail(email);
+    if (!idToken) {
+      return res.status(400).json({ success: false, error: 'A Google ID token is required.' });
+    }
+    if (!googleClientId) {
+      console.error('[Auth] GOOGLE_CLIENT_ID is not configured; Google sign-in is unavailable.');
+      return res.status(503).json({ success: false, error: 'Google sign-in is not configured on this server.' });
+    }
+
+    let googleClaims: any;
+    try {
+      const verificationUrl = new URL('https://oauth2.googleapis.com/tokeninfo');
+      verificationUrl.searchParams.set('id_token', idToken);
+      const verificationResponse = await fetch(verificationUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!verificationResponse.ok) {
+        return res.status(401).json({ success: false, error: 'Google identity could not be verified.' });
+      }
+      googleClaims = await verificationResponse.json();
+    } catch (error: any) {
+      console.warn('[Auth] Google token verification unavailable:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Google identity verification is temporarily unavailable.' });
+    }
+
+    const verifiedEmail = typeof googleClaims?.email === 'string'
+      ? googleClaims.email.toLowerCase().trim()
+      : '';
+    const emailVerified = googleClaims?.email_verified === true || googleClaims?.email_verified === 'true';
+    if (googleClaims?.aud !== googleClientId || !emailVerified || !verifiedEmail) {
+      return res.status(401).json({ success: false, error: 'Google identity token is invalid or not verified for this app.' });
+    }
+
+    const companionName = typeof req.body?.companion_name === 'string' && req.body.companion_name.trim()
+      ? req.body.companion_name.trim().slice(0, 40)
+      : 'Wolfie';
+    const companionType = 'wolfie';
+    const personalityType = 'wise_supportive_emotionally_intelligent';
+    const verifiedName = typeof googleClaims?.name === 'string' && googleClaims.name.trim()
+      ? googleClaims.name.trim().slice(0, 100)
+      : 'Google Friend';
+
+    let user = await dbService.getUserByEmail(verifiedEmail);
     if (!user) {
-      const { hash, salt } = hashPassword(crypto.randomBytes(16).toString('hex'));
+      const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
       user = await dbService.createUser({
         id: `usr_g_${crypto.randomBytes(8).toString('hex')}`,
-        name,
-        email,
+        name: verifiedName,
+        email: verifiedEmail,
         password_hash: hash,
         password_salt: salt,
-        companion_name,
-        companion_type,
-        personality_type,
+        companion_name: companionName,
+        companion_type: companionType,
+        personality_type: personalityType,
         language: 'mr',
         is_guest: false
       });
@@ -447,12 +485,9 @@ async function startServer() {
 
     const accessToken = generateAccessToken(user);
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(user);
-    try {
-      await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
 
-    const numericId = parseInt(String(user.id).replace(/\D/g, '').slice(-8) || '1', 10);
-
+    const numericId = parseInt(String(user.id).replace(/\\D/g, '').slice(-8) || '1', 10);
     res.json({
       success: true,
       token: accessToken,
