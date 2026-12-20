@@ -9,6 +9,7 @@ import com.example.data.api.LoginRequest
 import com.example.data.api.RegisterRequest
 import com.example.data.database.CompanionDao
 import com.example.data.database.UserEntity
+import com.example.security.SecureStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
@@ -18,19 +19,18 @@ class AuthRepository(
   private val apiService: AuthApiService,
   private val context: Context
 ) {
-  private val sharedPrefs = context.getSharedPreferences("soultalk_secure_prefs", Context.MODE_PRIVATE)
+  init {
+    SecureStorage.initialize(context.applicationContext)
+  }
 
-  var accessToken: String?
-    get() = sharedPrefs.getString("access_token", null)
-    private set(value) = sharedPrefs.edit().putString("access_token", value).apply()
+  val accessToken: String?
+    get() = SecureStorage.getAccessToken()
 
-  var refreshToken: String?
-    get() = sharedPrefs.getString("refresh_token", null)
-    private set(value) = sharedPrefs.edit().putString("refresh_token", value).apply()
+  val refreshToken: String?
+    get() = SecureStorage.getRefreshToken()
 
-  var isLoggedIn: Boolean
-    get() = sharedPrefs.getBoolean("is_logged_in", false)
-    private set(value) = sharedPrefs.edit().putBoolean("is_logged_in", value).apply()
+  val isLoggedIn: Boolean
+    get() = SecureStorage.isAuthenticated()
 
   /**
    * The API currently accepts a client-side SHA-256 credential digest and applies
@@ -66,9 +66,8 @@ class AuthRepository(
     )
     companionDao.insertUser(localUser)
 
-    accessToken = response.access_token
-    refreshToken = response.refresh_token
-    isLoggedIn = true
+    SecureStorage.setAccessToken(response.access_token)
+    SecureStorage.setRefreshToken(response.refresh_token)
     return true
   }
 
@@ -134,7 +133,9 @@ class AuthRepository(
   }
 
   suspend fun logout() = withContext(Dispatchers.IO) {
-    sharedPrefs.edit().clear().apply()
+    SecureStorage.clearTokens()
+    context.getSharedPreferences("soultalk_secure_prefs", Context.MODE_PRIVATE)
+      .edit().remove("is_logged_in").apply()
     companionDao.clearUsers()
     companionDao.clearProgress()
   }
