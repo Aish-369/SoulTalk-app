@@ -20,7 +20,12 @@ export function getJwtSecret(): string {
     return cachedSecret;
   }
 
-  if (process.env.NODE_ENV === 'production') {
+  if (
+    process.env.NODE_ENV === 'production' ||
+    process.env.ENVIRONMENT === 'production' ||
+    Boolean(process.env.K_SERVICE) ||
+    Boolean(process.env.VERCEL)
+  ) {
     throw new Error('JWT_SECRET must be configured before starting SoulTalk in production.');
   }
 
