@@ -44,6 +44,28 @@ interface CompanionDao {
   @Query("DELETE FROM companion_progress")
   suspend fun clearProgress()
 
+  // Clear locally cached user-owned data on logout or account switching.
+  @Query("DELETE FROM voice_memories")
+  suspend fun clearVoiceMemories()
+
+  @Query("DELETE FROM breathing_sessions")
+  suspend fun clearBreathingSessions()
+
+  @Query("DELETE FROM companion_memories")
+  suspend fun clearCompanionMemories()
+
+  @Query("DELETE FROM achievements")
+  suspend fun clearAchievements()
+
+  @Query("DELETE FROM companion_customization")
+  suspend fun clearCompanionCustomization()
+
+  @Query("DELETE FROM timeline_events")
+  suspend fun clearAllTimelineEvents()
+
+  @Query("DELETE FROM user_preferences")
+  suspend fun clearUserPreferences()
+
   // Companion Memories
   @Query("SELECT * FROM companion_memories WHERE user_id = :userId ORDER BY created_at DESC")
   fun getMemoriesFlow(userId: Int = 1): Flow<List<CompanionMemoryEntity>>
