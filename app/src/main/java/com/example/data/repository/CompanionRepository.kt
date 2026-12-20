@@ -675,19 +675,29 @@ class CompanionRepository(
   }
 
   suspend fun initializeUserPreferences(userId: Int = 1) = withContext(Dispatchers.IO) {
-    val existing = companionDao.getUserPreferencesFlow(userId)
-    // Note: In a real implementation, you'd collect the flow here
-    // For now, we'll insert default preferences
-    val defaultPreferences = UserPreferencesEntity(
-      user_id = userId,
-      theme = "light",
-      notifications_enabled = true,
-      ai_memory_enabled = true,
-      voice_enabled = true,
-      ai_tone = "Gentle Friend",
-      language = "en"
-    )
-    companionDao.insertUserPreferences(defaultPreferences)
+    if (companionDao.getUserPreferencesSync(userId) == null) {
+      companionDao.insertUserPreferences(UserPreferencesEntity(user_id = userId))
+    }
+  }
+
+  suspend fun updateNotificationsEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateNotificationsEnabled(userId, enabled)
+  }
+
+  suspend fun updateMoodReminders(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateMoodReminders(userId, enabled)
+  }
+
+  suspend fun updateJournalReminders(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateJournalReminders(userId, enabled)
+  }
+
+  suspend fun updateVoiceEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateVoiceEnabled(userId, enabled)
+  }
+
+  suspend fun updateBiometricEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateBiometricEnabled(userId, enabled)
   }
 
   suspend fun updateAITone(aiTone: String, userId: Int = 1) = withContext(Dispatchers.IO) {
