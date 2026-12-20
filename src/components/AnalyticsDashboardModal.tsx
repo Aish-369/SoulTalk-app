@@ -208,8 +208,8 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <span className="text-xs font-bold text-teal-800 uppercase">1-Day Retention</span>
                         <span className="text-xs px-2 py-0.5 rounded-full bg-teal-200/80 text-teal-900 font-semibold">D1</span>
                       </div>
-                      <p className="text-3xl font-extrabold text-teal-900 mt-2">{{metrics?.retention1DayPct ?? 'N/A'}%</p>
-                      <p className="text-xs text-teal-700 mt-1">Industry mental health median: 45%</p>
+                      <p className="text-3xl font-extrabold text-teal-900 mt-2">{metrics?.retention1DayPct ?? 'N/A'}%</p>
+                      <p className="text-xs text-teal-700 mt-1">Not available until durable cohort tracking is configured</p>
                     </div>
 
                     <div className="p-5 rounded-2xl bg-sky-50/60 border border-sky-200/80">
@@ -217,8 +217,8 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <span className="text-xs font-bold text-sky-800 uppercase">7-Day Retention</span>
                         <span className="text-xs px-2 py-0.5 rounded-full bg-sky-200/80 text-sky-900 font-semibold">D7</span>
                       </div>
-                      <p className="text-3xl font-extrabold text-sky-900 mt-2">{{metrics?.retention7DayPct ?? 'N/A'}%</p>
-                      <p className="text-xs text-sky-700 mt-1">Healthy sanctuary return habit</p>
+                      <p className="text-3xl font-extrabold text-sky-900 mt-2">{metrics?.retention7DayPct ?? 'N/A'}%</p>
+                      <p className="text-xs text-sky-700 mt-1">Unavailable with process-local aggregate telemetry</p>
                     </div>
 
                     <div className="p-5 rounded-2xl bg-indigo-50/60 border border-indigo-200/80">
@@ -226,8 +226,8 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <span className="text-xs font-bold text-indigo-800 uppercase">30-Day Retention</span>
                         <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-200/80 text-indigo-900 font-semibold">D30</span>
                       </div>
-                      <p className="text-3xl font-extrabold text-indigo-900 mt-2">{{metrics?.retention30DayPct ?? 'N/A'}%</p>
-                      <p className="text-xs text-indigo-700 mt-1">Long-term emotional companion bond</p>
+                      <p className="text-3xl font-extrabold text-indigo-900 mt-2">{metrics?.retention30DayPct ?? 'N/A'}%</p>
+                      <p className="text-xs text-indigo-700 mt-1">Unavailable with process-local aggregate telemetry</p>
                     </div>
                   </div>
 
@@ -322,14 +322,14 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
                       <span className="text-[11px] font-semibold text-emerald-800 uppercase">API Success Rate</span>
-                      <p className="text-2xl font-bold text-emerald-900 mt-1">{{metrics?.apiSuccessRatePct ?? 'N/A'}%</p>
+                      <p className="text-2xl font-bold text-emerald-900 mt-1">{metrics?.apiSuccessRatePct ?? 'N/A'}%</p>
                       <span className="text-[11px] text-emerald-700 font-medium">{metrics?.apiFailureCount} edge fallbacks</span>
                     </div>
 
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                       <span className="text-[11px] font-semibold text-slate-500 uppercase">Crash Rate</span>
-                      <p className="text-2xl font-bold text-slate-800 mt-1">{{metrics?.crashRatePct ?? 'N/A'}%</p>
-                      <span className="text-[11px] text-emerald-600 font-medium">0 Fatal Crashes</span>
+                      <p className="text-2xl font-bold text-slate-800 mt-1">{metrics?.crashRatePct ?? 'N/A'}%</p>
+                      <span className="text-[11px] text-emerald-600 font-medium">Counted errors only; not a fatal-crash rate</span>
                     </div>
 
                     <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200">
@@ -341,7 +341,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                     <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200">
                       <span className="text-[11px] font-semibold text-indigo-800 uppercase">Total Messages</span>
                       <p className="text-2xl font-bold text-indigo-900 mt-1">{metrics?.totalMessagesSent}</p>
-                      <span className="text-[11px] text-indigo-700 font-medium">Zero PII Stored</span>
+                      <span className="text-[11px] text-indigo-700 font-medium">Event properties are discarded by the server</span>
                     </div>
                   </div>
 
@@ -349,20 +349,20 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                   <div className="p-5 rounded-2xl bg-slate-900 text-white space-y-3">
                     <div className="flex items-center gap-2 text-teal-400 font-bold text-xs uppercase tracking-wider">
                       <Lock className="w-4 h-4" />
-                      <span>Privacy & Anonymization Audit Checklist</span>
+                      <span>Telemetry data handling</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-300">
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-teal-400" />
-                        <span>Raw conversation transcripts NEVER sent to analytics</span>
+                        <span>Conversation text is not accepted by the analytics endpoint</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-teal-400" />
-                        <span>Zero PII: Pseudonymous random UUIDs only</span>
+                        <span>Server stores aggregate event counters only</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-teal-400" />
-                        <span>GDPR / CCPA compliant data wiping protocols</span>
+                        <span>No compliance certification is implied by this dashboard</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-teal-400" />
@@ -380,7 +380,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
         <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <ShieldCheck className="w-4 h-4 text-teal-600" />
-            <span>SoulTalk Analytics Engine v1.0 • Ready for Production Growth</span>
+            <span>Aggregate telemetry • Process memory only</span>
           </div>
           <button
             onClick={onClose}
