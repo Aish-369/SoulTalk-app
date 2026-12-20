@@ -113,6 +113,9 @@ interface CompanionDao {
   @Query("SELECT * FROM user_preferences WHERE user_id = :userId LIMIT 1")
   fun getUserPreferencesFlow(userId: Int = 1): Flow<UserPreferencesEntity?>
 
+  @Query("SELECT * FROM user_preferences WHERE user_id = :userId LIMIT 1")
+  suspend fun getUserPreferencesSync(userId: Int = 1): UserPreferencesEntity?
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertUserPreferences(preferences: UserPreferencesEntity)
 
