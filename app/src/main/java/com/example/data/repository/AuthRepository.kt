@@ -43,6 +43,18 @@ class AuthRepository(
       .joinToString("") { "%02x".format(it) }
   }
 
+  private suspend fun clearLocalUserData() {
+    companionDao.clearUsers()
+    companionDao.clearProgress()
+    companionDao.clearVoiceMemories()
+    companionDao.clearBreathingSessions()
+    companionDao.clearCompanionMemories()
+    companionDao.clearAchievements()
+    companionDao.clearCompanionCustomization()
+    companionDao.clearAllTimelineEvents()
+    companionDao.clearUserPreferences()
+  }
+
   private suspend fun persistAuthenticatedResponse(response: AuthResponse): Boolean {
     if (!response.success || response.access_token.isBlank() || response.refresh_token.isBlank()) {
       Log.w("AuthRepository", "Authentication rejected or returned incomplete session data.")
@@ -53,6 +65,13 @@ class AuthRepository(
     if (userDto == null) {
       Log.e("AuthRepository", "Authentication response did not include a user profile.")
       return false
+    }
+
+    val existingUser = companionDao.getUserSync()
+    if (existingUser != null && !existingUser.email.equals(userDto.email, ignoreCase = true)) {
+      // The local schema uses a single active profile key. Remove the previous
+      // account's offline cache before associating this installation with a new user.
+      clearLocalUserData()
     }
 
     val localUser = UserEntity(
@@ -163,7 +182,6 @@ class AuthRepository(
     SecureStorage.clearAll()
     context.getSharedPreferences("soultalk_secure_prefs", Context.MODE_PRIVATE)
       .edit().remove("is_logged_in").apply()
-    companionDao.clearUsers()
-    companionDao.clearProgress()
+    clearLocalUserData()
   }
 }
