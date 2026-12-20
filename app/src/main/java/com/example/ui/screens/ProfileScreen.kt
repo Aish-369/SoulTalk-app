@@ -1209,7 +1209,7 @@ fun ExportDataDialog(
     },
     text = {
       Text(
-        text = "Your data will be exported as a JSON file containing all your mood logs, journal entries, chat history, and companion progress.",
+        text = "Your JSON export includes the profile, settings, chat history, mood logs, companion memories, voice reflections, and breathing sessions stored on the SoulTalk server.",
         style = MaterialTheme.typography.bodyMedium
       )
     },
