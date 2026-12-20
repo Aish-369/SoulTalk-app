@@ -136,7 +136,7 @@ class CompanionRepository(
     )
   }
 
-  suspend fun sendChatMessage(message: String, userId: String? = null, emotion: String? = null): ChatSendResponse = withContext(Dispatchers.IO) {
+  suspend fun sendChatMessage(message: String, userId: String? = null, emotion: String? = null, incognito: Boolean = false): ChatSendResponse = withContext(Dispatchers.IO) {
     val accessToken = SecureStorage.getAccessToken()
     val userIdParam = userId ?: SecureStorage.getUserId()
     val authHeader = accessToken?.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: ""
@@ -147,7 +147,7 @@ class CompanionRepository(
         // Do not log private user messages or generated conversation content.
         return@withContext apiService.sendChatMessage(
           authHeader,
-          ChatSendRequest(message, userIdParam, emotion)
+          ChatSendRequest(message, userIdParam, emotion, incognito)
         )
       } catch (e: Exception) {
         lastException = e
