@@ -114,13 +114,8 @@ async function startServer() {
     origin: (origin, callback) => {
       // Allow requests with no origin (like native Android Retrofit requests, curl, server-to-server)
       if (!origin) return callback(null, true);
-      if (
-        allowedOrigins.includes(origin) ||
-        origin.endsWith('.run.app') ||
-        origin.endsWith('.aistudio.google') ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1')
-      ) {
+      const isLocalDevelopmentOrigin = /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(origin);
+      if (allowedOrigins.includes(origin) || isLocalDevelopmentOrigin) {
         return callback(null, true);
       }
       return callback(null, false);
@@ -421,7 +416,10 @@ async function startServer() {
   // Google OAuth Login / Sync. Never trust client-supplied email/name without verifying the ID token.
   app.post(['/api/auth/google', '/auth/google'], async (req, res) => {
     const idToken = typeof req.body?.id_token === 'string' ? req.body.id_token.trim() : '';
-    const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const configuredGoogleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const googleClientId = configuredGoogleClientId && !/^NOT_CONFIGURED$/i.test(configuredGoogleClientId)
+      ? configuredGoogleClientId
+      : undefined;
 
     if (!idToken) {
       return res.status(400).json({ success: false, error: 'A Google ID token is required.' });
