@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +25,7 @@ import com.example.data.database.CompanionProgressEntity
 import com.example.data.database.UserEntity
 import com.example.data.database.UserPreferencesEntity
 import com.example.data.repository.CompanionRepository
+import com.example.notifications.WellnessReminderScheduler
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -29,6 +37,28 @@ fun SettingsScreen(
   onLogout: () -> Unit
 ) {
   val scope = rememberCoroutineScope()
+  val context = LocalContext.current
+  var pendingReminderSchedule by remember { mutableStateOf<Triple<Boolean, Boolean, Boolean>?>(null) }
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    pendingReminderSchedule?.let { (all, mood, journal) ->
+      if (granted) WellnessReminderScheduler.sync(context, all, mood, journal)
+      pendingReminderSchedule = null
+    }
+  }
+  fun syncReminderSchedule(all: Boolean, mood: Boolean, journal: Boolean) {
+    if (!all) {
+      WellnessReminderScheduler.sync(context, false, false, false)
+      return
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+      pendingReminderSchedule = Triple(all, mood, journal)
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+      WellnessReminderScheduler.sync(context, all, mood, journal)
+    }
+  }
   var user by remember { mutableStateOf<UserEntity?>(null) }
   var progress by remember { mutableStateOf<CompanionProgressEntity?>(null) }
   var preferences by remember { mutableStateOf<UserPreferencesEntity?>(null) }
@@ -71,15 +101,30 @@ fun SettingsScreen(
 
       SettingSection(title = "Notifications") {
         SettingToggle("All notifications", preferences?.notifications_enabled ?: true) {
-          scope.launch { repository.updateNotificationsEnabled(it) }
+          scope.launch {
+            repository.updateNotificationsEnabled(it)
+            syncReminderSchedule(it, preferences?.mood_reminders ?: true, preferences?.journal_reminders ?: true)
+          }
         }
         SettingToggle("Mood reminders", preferences?.mood_reminders ?: true) {
-          scope.launch { repository.updateMoodReminders(it) }
+          scope.launch {
+            repository.updateMoodReminders(it)
+            syncReminderSchedule(preferences?.notifications_enabled ?: true, it, preferences?.journal_reminders ?: true)
+          }
         }
         SettingToggle("Journal reminders", preferences?.journal_reminders ?: true) {
-          scope.launch { repository.updateJournalReminders(it) }
+          scope.launch {
+            repository.updateJournalReminders(it)
+            syncReminderSchedule(preferences?.notifications_enabled ?: true, preferences?.mood_reminders ?: true, it)
+          }
         }
       }
+
+      Text(
+        "Daily reminders run on this device. Android may adjust delivery times to save battery.",
+        style = MaterialTheme.typography.bodySmall,
+        color = QuietCharcoal.copy(alpha = 0.6f)
+      )
 
       SettingSection(title = "AI companion") {
         SettingToggle("AI memory", preferences?.ai_memory_enabled ?: true) {
