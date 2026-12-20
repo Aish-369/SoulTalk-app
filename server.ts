@@ -254,7 +254,7 @@ async function startServer() {
     res.json({
       status: 'online_and_self_hosted_ready',
       timestamp: new Date().toISOString(),
-      offline_capable: true,
+      offline_capable: false,
       llm: {
         architecture: 'Self-Hosted Open-Source LLM',
         provider: llmConfig.providerType,
@@ -786,17 +786,32 @@ async function startServer() {
     });
 
     // 7. Generative LLM Generation via Multi-Tier Model Adapter
-    const genResult = await generateCompanionResponse({
-      systemPrompt,
-      userMessage: userText,
-      chatHistory: recentHistory,
-      emotionalState,
-      userName: user_name,
-      companionName: companion_name,
-      generationMode: routing.mode,
-      contextUsed: Boolean(recentThreadSummary || persistentMemoriesList.length > 0),
-      knowledgeRetrieved
-    });
+    let genResult;
+    try {
+      genResult = await generateCompanionResponse({
+        systemPrompt,
+        userMessage: userText,
+        chatHistory: recentHistory,
+        emotionalState,
+        userName: user_name,
+        companionName: companion_name,
+        generationMode: routing.mode,
+        contextUsed: Boolean(recentThreadSummary || persistentMemoriesList.length > 0),
+        knowledgeRetrieved
+      });
+    } catch (generationError: any) {
+      const code = generationError?.message === 'AI_RESPONSE_REJECTED'
+        ? 'AI_RESPONSE_REJECTED'
+        : 'AI_PROVIDER_UNAVAILABLE';
+      console.warn('[Chat] Live AI response unavailable; no scripted response was returned.', code);
+      return res.status(503).json({
+        success: false,
+        code,
+        error: code === 'AI_RESPONSE_REJECTED'
+          ? 'I could not safely prepare a response just now. Please try again.'
+          : 'Wolfie is temporarily unable to connect to the AI service. Please try again shortly.'
+      });
+    }
 
     let replyText = genResult.replyText;
 
