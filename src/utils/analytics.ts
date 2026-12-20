@@ -244,13 +244,12 @@ class AnalyticsManager {
   public trackSuccessfulAiResponse(latencyMs: number, ragExemplarsCount: number, emotion: string) {
     if (!localStorage.getItem(STORAGE_KEYS.FIRST_AI_RECORDED)) {
       localStorage.setItem(STORAGE_KEYS.FIRST_AI_RECORDED, 'true');
-      this.track('first_ai_response', { latencyMs, emotion });
+      this.track('first_ai_response', { latencyBucketMs: latencyMs < 1000 ? '<1s' : latencyMs < 3000 ? '1-3s' : '>3s' });
     }
     this.track('feature_usage', {
       feature: 'ai_response_generation',
       latencyBucketMs: latencyMs < 1000 ? '<1s' : latencyMs < 3000 ? '1-3s' : '>3s',
       ragExemplarsCount,
-      emotion
     });
   }
 
@@ -263,7 +262,7 @@ class AnalyticsManager {
   }
 
   public trackMoodFeatureUsage(action: 'log_entry' | 'weather_view' | 'trend_explore', mood?: string) {
-    this.track('mood_feature_usage', { action, mood: mood || 'unknown' });
+    this.track('mood_feature_usage', { action });
   }
 
   public trackChatAbandonment(typedChars: number) {
@@ -273,14 +272,11 @@ class AnalyticsManager {
   }
 
   public trackApiFailure(endpoint: string, statusCode: number, reason: string) {
-    this.track('api_failure', { endpoint, statusCode, reason });
+    this.track('api_failure', { statusCode });
   }
 
   public trackCrash(errorMsg: string, file?: string) {
-    this.track('crash_rate', {
-      errorSnippet: errorMsg.substring(0, 100),
-      file: file ? file.split('/').pop() : 'unknown'
-    });
+    this.track('crash_rate');
   }
 
   public trackSubscriptionConversion(tier: 'free_sanctuary' | 'pro_serenity' | 'lifetime_guardian', price: number) {
