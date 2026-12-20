@@ -17,6 +17,8 @@ async function runFallbackVerification() {
   const promptA = buildSoulTalkSystemPrompt({
     userName: 'Aishwarya',
     companionName: 'Wolfie',
+    companionType: 'wolfie_guardian',
+    personalityType: 'Gentle Friend',
     emotionalState: stateA
   });
 
@@ -124,6 +126,8 @@ async function runFallbackVerification() {
       const prompt = buildSoulTalkSystemPrompt({
         userName: 'Aishwarya',
         companionName: 'Wolfie',
+        companionType: 'wolfie_guardian',
+        personalityType: 'Gentle Friend',
         emotionalState: state
       });
 
