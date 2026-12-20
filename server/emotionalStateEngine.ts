@@ -154,7 +154,7 @@ export function analyzeEmotionalState(text: string, riskLevel: 'none' | 'low' | 
       intensity: 0.4,
       intent: 'greeting',
       topic: 'general',
-      conversational_need: 'connection',
+      conversational_need: 'safe_presence',
       risk_level: 'none',
       language,
       response_mode: 'listen_and_explore'
