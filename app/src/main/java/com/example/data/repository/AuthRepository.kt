@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.data.api.AuthApiService
 import com.example.data.api.AuthResponse
 import com.example.data.api.GoogleAuthRequest
+import com.example.data.api.GuestAuthRequest
 import com.example.data.api.LoginRequest
 import com.example.data.api.RegisterRequest
 import com.example.data.database.CompanionDao
@@ -70,6 +71,16 @@ class AuthRepository(
     SecureStorage.setRefreshToken(response.refresh_token)
     SecureStorage.setUserId(userDto.id.toString())
     return true
+  }
+
+  suspend fun loginAsGuest(): Boolean = withContext(Dispatchers.IO) {
+    try {
+      val response = apiService.createGuestSession(GuestAuthRequest())
+      persistAuthenticatedResponse(response)
+    } catch (e: Exception) {
+      Log.e("AuthRepository", "Guest session creation failed; no local session was fabricated.", e)
+      false
+    }
   }
 
   suspend fun loginWithGoogle(idToken: String): Boolean = withContext(Dispatchers.IO) {
