@@ -63,8 +63,11 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
-      - name: Type-check
+      - name: Type-check frontend and backend
         run: bun run lint
+
+      - name: Run backend security regression tests
+        run: bun test
 
       - name: Build web assets and server bundle
         run: bun run build
