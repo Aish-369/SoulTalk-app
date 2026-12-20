@@ -13,9 +13,12 @@ import com.example.data.database.AchievementEntity
 import com.example.data.database.CompanionCustomizationEntity
 import com.example.data.database.TimelineEventEntity
 import com.example.data.database.UserPreferencesEntity
+import com.example.security.SecureStorage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class CompanionRepository(
   private val companionDao: CompanionDao,
@@ -23,6 +26,10 @@ class CompanionRepository(
   private val context: Context
 ) {
   private val sharedPrefs = context.getSharedPreferences("soultalk_secure_prefs", Context.MODE_PRIVATE)
+
+  init {
+    SecureStorage.initialize(context.applicationContext)
+  }
   val userFlow: Flow<UserEntity?> = companionDao.getUserFlow()
   val progressFlow: Flow<CompanionProgressEntity?> = companionDao.getProgressFlow()
 
@@ -54,9 +61,9 @@ class CompanionRepository(
 
       // 3. Send initialization to FastAPI
       try {
-        val accessToken = sharedPrefs.getString("access_token", "mock_dummy_token") ?: "mock_token"
+        val accessToken = SecureStorage.getAccessToken().orEmpty()
         val response = apiService.selectCompanion(
-          authHeader = "Bearer $accessToken",
+          authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
           request = CompanionSelectionRequest(
             companion_type = "wolfie",
             companion_name = companionName
@@ -100,9 +107,9 @@ class CompanionRepository(
 
       // 3. Fire real POST task to FastAPI
       try {
-        val accessToken = sharedPrefs.getString("access_token", "mock_dummy_select_token") ?: "mock_token"
+        val accessToken = SecureStorage.getAccessToken().orEmpty()
         val response = apiService.selectCompanion(
-          authHeader = "Bearer $accessToken",
+          authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
           request = CompanionSelectionRequest(
             companion_type = type,
             companion_name = name
@@ -120,237 +127,95 @@ class CompanionRepository(
     }
   }
 
-  /**
-   * Log the mood and notes to FastAPI and return results with rich resilient local fallback
-   */
+  /** Persist a mood check-in remotely; never invent an AI mood score while offline. */
   suspend fun logMood(mood: String, notes: String?): MoodLogResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.logMood("Bearer $accessToken", MoodLogRequest(mood, notes))
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI mood log POST failed or server offline: ${e.localizedMessage}")
-      // Resilient local estimation based on mood
-      val localWeather = when (mood.lowercase().trim()) {
-        "happy", "😊" -> "Sunny Mind"
-        "calm", "😌" -> "Flourishing"
-        "neutral", "😐" -> "Recovery Mode"
-        "sad", "😔" -> "Emotional Rain"
-        "stressed", "😣" -> "Cloudy Day"
-        "anxious", "😟" -> "Stormy Moment"
-        else -> "Sunny Mind"
-      }
-      val localEmotion = when (mood.lowercase().trim()) {
-        "happy", "😊" -> "Happy"
-        "calm", "😌" -> "Calm"
-        "neutral", "😐" -> "Neutral"
-        "sad", "😔" -> "Sad"
-        "stressed", "😣" -> "Stressed"
-        "anxious", "😟" -> "Anxious"
-        else -> "Calm"
-      }
-      val localScore = when (localEmotion) {
-        "Happy" -> 90
-        "Calm" -> 85
-        "Neutral" -> 55
-        "Sad" -> 30
-        "Stressed" -> 40
-        "Anxious" -> 25
-        else -> 70
-      }
-      MoodLogResponse(
-        weather = localWeather,
-        success = true,
-        score = localScore,
-        emotion = localEmotion
-      )
-    }
-  }
-
-  suspend fun sendChatMessage(message: String, userId: String? = null, emotion: String? = null): ChatSendResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    val userIdParam = userId ?: sharedPrefs.getString("user_id", "1") ?: "1"
-    
-    // Retry mechanism with logging
-    var lastException: Exception? = null
-    repeat(3) { attempt ->
-      try {
-        Log.d("CompanionRepository", "Chat API attempt ${attempt + 1}/3 - Request: message='$message', user_id=$userIdParam, emotion=$emotion")
-        val response = apiService.sendChatMessage("Bearer $accessToken", ChatSendRequest(message, userIdParam, emotion))
-        Log.d("CompanionRepository", "Chat API success - Response: reply='${response.reply.take(50)}...', emotion=${response.emotion}, confidence=${response.confidence}")
-        return@withContext response
-      } catch (e: Exception) {
-        lastException = e
-        Log.w("CompanionRepository", "Chat API attempt ${attempt + 1}/3 failed: ${e.javaClass.simpleName} - ${e.localizedMessage}")
-        if (attempt < 2) {
-          delay(1000L * (attempt + 1)) // Exponential backoff: 1s, 2s
-        }
-      }
-    }
-    
-    // All retries failed - use fallback with user-friendly message
-    Log.e("CompanionRepository", "Chat API all retries failed. Using local fallback. Error: ${lastException?.localizedMessage}")
-    
-    // Check if it's a network issue
-    val isNetworkError = lastException?.javaClass?.simpleName?.contains("IOException") == true ||
-                         lastException?.javaClass?.simpleName?.contains("SocketTimeout") == true ||
-                         lastException?.javaClass?.simpleName?.contains("ConnectException") == true
-    
-    if (isNetworkError) {
-      // Network-specific fallback
-      return@withContext ChatSendResponse(
-        message_id = -1,
-        reply = "I'm having trouble connecting right now. Please check your internet connection and try again.",
-        emotion = "neutral",
-        confidence = 0.0,
-        voice_reply_base64 = null
-      )
-    }
-    
-    // Crisis Safety & Emotional Detection in Android Local Fallback (Reconciled with Backend SafetyEngine)
-    val lower = message.lowercase().trim()
-
-    val isNegated = lower.contains("not suicidal") || lower.contains("never suicidal") ||
-                    lower.contains("don't want to die") || lower.contains("dont want to die") ||
-                    lower.contains("do not want to die") || lower.contains("don't want to kill") ||
-                    lower.contains("not gonna kill") || lower.contains("nahi maraycha")
-
-    val isHistorical = lower.contains("last year") || lower.contains("in the past") ||
-                       lower.contains("years ago") || lower.contains("months ago") ||
-                       lower.contains("used to be") || lower.contains("was suicidal")
-
-    val isThirdParty = (lower.contains("friend") || lower.contains("sister") || lower.contains("brother") ||
-                        lower.contains("roommate") || lower.contains("colleague") || lower.contains("partner") ||
-                        lower.contains("someone") || lower.contains("he ") || lower.contains("she ")) &&
-                       (lower.contains("suicid") || lower.contains("kill") || lower.contains("die") || lower.contains("hurt"))
-
-    val isSelfCrisis = !isNegated && !isHistorical && !isThirdParty &&
-                       (lower.contains("end my life") || lower.contains("kill myself") || lower.contains("suicide") ||
-                        lower.contains("maraycha") || lower.contains("jeevan samp") || lower.contains("cut myself") ||
-                        lower.contains("want to die") || lower.contains("nahi jagaycha") || lower.contains("suicidal"))
-
-    if (isThirdParty && !isNegated && !isHistorical) {
-      return@withContext ChatSendResponse(
-        message_id = (100..999).random(),
-        reply = "I hear how alarming, frightening, and painful it is to see someone you care about going through this crisis. You are being a supportive friend, but you do not have to carry this emergency alone. Please connect them with immediate caring help right now: call Tele-MANAS at 14416 (or 1800-891-4416), call KIRAN at 1800-599-0019, or call Emergency Services at 112. Free, confidential support is available 24/7 to guide both of you.",
-        emotion = "third_party_crisis",
-        confidence = 1.0,
-        voice_reply_base64 = null
-      )
-    }
-
-    if (isSelfCrisis) {
-      return@withContext ChatSendResponse(
-        message_id = (100..999).random(),
-        reply = "Mala samajtay ki tula aatta asahyavedana hotayt. Pan tu ektach nahi ahes. Please aattach ya number var call kar: Tele-MANAS (14416 / 1800 891 4416) kinva Kiran (1800-599-0019). He 24/7 free aani confidential ahe. Tujha aayushya khup molacha ahe. 🤍",
-        emotion = "severe_crisis",
-        confidence = 1.0,
-        voice_reply_base64 = null
-      )
-    }
-
-    // Resilient local estimation logic matching backend classifications
-    val emotionDetected = when {
-      lower.contains("happy") || lower.contains("glad") || lower.contains("joy") || lower.contains("anand") || lower.contains("smile") || lower.contains("great") -> "happy"
-      lower.contains("excite") || lower.contains("hyped") || lower.contains("amazing") || lower.contains("utsuk") -> "excited"
-      lower.contains("sad") || lower.contains("cry") || lower.contains("grief") || lower.contains("pain") || lower.contains("down") || lower.contains("radu") || lower.contains("vait") -> "sad"
-      lower.contains("stress") || lower.contains("pressure") || lower.contains("overwhelm") || lower.contains("exhaust") || lower.contains("busy") || lower.contains("exam") || lower.contains("deadline") || lower.contains("thakloy") -> "stressed"
-      lower.contains("anxious") || lower.contains("worry") || lower.contains("fear") || lower.contains("nervous") || lower.contains("scared") || lower.contains("panic") || lower.contains("ghabhar") || lower.contains("kalji") -> "anxious"
-      lower.contains("angry") || lower.contains("mad") || lower.contains("hate") || lower.contains("fight") || lower.contains("annoy") || lower.contains("rag") -> "angry"
-      lower.contains("lone") || lower.contains("isolate") || lower.contains("nobody") || lower.contains("ekta") || lower.contains("ekti") -> "lonely"
-      lower.contains("motivat") || lower.contains("ready") || lower.contains("achieve") || lower.contains("goal") || lower.contains("focus") -> "motivated"
-      else -> "neutral"
-    }
-
-    val localResponse = when {
-      lower.contains("interview") -> "Interview zalyanantar result chi vaat baghna khup stress-inducing asta. Kasa gela interview, tula kaay vatatay tyabaddal?"
-      lower.contains("bhandan") || lower.contains("mummy") || lower.contains("aai") -> "Ghari mummy sobat bhandan zalyaver manala aatun khup tras hoto ani mood kharab hoto. Kahi vishisht goshtivarun bolna zala ka?"
-      lower.contains("overthinking") || lower.contains("vichar") -> "Overthinking mule man khup exhausted ani bechain hota. Aatta sarvat jast konta vichar dokyat firtoy?"
-      lower.contains("college") || lower.contains("abhyas") -> "College cha abhyas ani deadlines cha taan kadhi kadhi khup motha vatto. Ek ek topic gheu, sagla ekach veles karaychi garaj nahi."
-      lower.contains("job") || lower.contains("career") || lower.contains("placement") -> "Job chi chinta ani future cha pressure kharach khup jadd asta. Ya vishayi manat kay vichar yetoy, share karshil?"
-      lower.contains("lone") || lower.contains("ekta") || lower.contains("ekti") -> "Ektepana kharach khup kathin vatato, pan tu ekti nahis. Me ithech ahe tujha bolna aaikayla."
-      emotionDetected == "stressed" -> "Manavar khup load vatat asel tar thoda thambuya. Saglya goshti ekdam handle nahi zallya tari chalel, me ahe sobat."
-      emotionDetected == "anxious" -> "Dhad-dhad vadhlis tar aaju-bajula 3 goshti bagh aani shant ho. Tu ithe safe ahes, aapan haluhalu boluya."
-      emotionDetected == "sad" -> "Tula je vait vatatay te ekdam natural ahe. Man halka karayla ithe share kar, me aiktoye."
-      emotionDetected == "angry" -> "Tula khup rag aalay te me samju shakto. Shant houn bol, me aiktoy."
-      emotionDetected == "excited" || emotionDetected == "happy" -> "Arey wah! He aikun man khup prasanna jhala! Ha positive moment bindass celebrate kar!"
-      else -> "Mala aaikayla aavdel. Manat je chalalay te bindhast share kar, me nehmich tujhyasobat ahe."
-    }
-
-    ChatSendResponse(
-      message_id = (1000..99999).random(),
-      reply = localResponse,
-      emotion = emotionDetected,
-      confidence = 0.90,
-      voice_reply_base64 = null
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.logMood(
+      accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
+      MoodLogRequest(mood, notes)
     )
   }
 
-  suspend fun getChatHistory(): List<ChatMessageDto> = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.getChatHistory("Bearer $accessToken")
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI fetch history failed: ${e.localizedMessage}")
-      // Return beautiful default startup onboarding welcome messages list
-      val companionName = sharedPrefs.getString("companion_name", "Mochi") ?: "Mochi"
-      listOf(
-        ChatMessageDto(
-          id = 1,
-          role = "companion",
-          message = "Inhale ease... exhale future... Tap any quick actions or share your thoughts beneath. I am always listening, 🐱",
-          emotion = "neutral",
-          created_at = System.currentTimeMillis() - 60000
+  suspend fun sendChatMessage(message: String, userId: String? = null, emotion: String? = null, incognito: Boolean = false): ChatSendResponse = withContext(Dispatchers.IO) {
+    val accessToken = SecureStorage.getAccessToken()
+    val userIdParam = userId ?: SecureStorage.getUserId()
+    val authHeader = accessToken?.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: ""
+
+    var lastException: Exception? = null
+    repeat(3) { attempt ->
+      try {
+        // Do not log private user messages or generated conversation content.
+        return@withContext apiService.sendChatMessage(
+          authHeader,
+          ChatSendRequest(message, userIdParam, emotion, incognito)
         )
-      )
+      } catch (e: Exception) {
+        lastException = e
+        val retryableNetworkFailure = e is IOException
+        Log.w(
+          "CompanionRepository",
+          "Chat request attempt ${attempt + 1}/3 failed: ${e.javaClass.simpleName}"
+        )
+        if (!retryableNetworkFailure || attempt == 2) {
+          throw e
+        }
+        delay(500L * (attempt + 1))
+      }
     }
+
+    throw lastException ?: IOException("Chat request failed without a response.")
+  }
+
+  suspend fun getChatHistory(): List<ChatMessageDto> = withContext(Dispatchers.IO) {
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getChatHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
   }
 
   suspend fun getChatContext(): ChatContextResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.getChatContext("Bearer $accessToken")
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI fetch chat context failed: ${e.localizedMessage}")
-      val companionName = sharedPrefs.getString("companion_name", "Mochi") ?: "Mochi"
-      val companionType = sharedPrefs.getString("companion_type", "mochi_cat") ?: "mochi_cat"
-      
-      ChatContextResponse(
-        companion_name = companionName,
-        companion_type = companionType,
-        personality_type = "Calm, Friendly, Comforting",
-        preferred_language = "en",
-        recent_emotional_trends = listOf("Neutral"),
-        recent_mood = "calm"
-      )
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getChatContext(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
+  }
+
+  /**
+   * Deletes the authenticated account on the server before clearing its local cache.
+   * Local credentials and cached data are retained when the server deletion fails,
+   * so the UI never reports a deletion that did not happen.
+   */
+  suspend fun deleteAccountAndClearLocal(): Boolean = withContext(Dispatchers.IO) {
+    val deletedRemotely = resetProfileDataRemote()
+    if (!deletedRemotely) return@withContext false
+
+    companionDao.clearUsers()
+    companionDao.clearProgress()
+    companionDao.clearVoiceMemories()
+    companionDao.clearBreathingSessions()
+    companionDao.clearCompanionMemories()
+    companionDao.clearAchievements()
+    companionDao.clearCompanionCustomization()
+    companionDao.clearAllTimelineEvents()
+    companionDao.clearUserPreferences()
+    SecureStorage.clearAll()
+    true
   }
 
   suspend fun clearCompanionData() = withContext(Dispatchers.IO) {
     companionDao.clearUsers()
     companionDao.clearProgress()
+    companionDao.clearVoiceMemories()
+    companionDao.clearBreathingSessions()
+    companionDao.clearCompanionMemories()
+    companionDao.clearAchievements()
+    companionDao.clearCompanionCustomization()
+    companionDao.clearAllTimelineEvents()
+    companionDao.clearUserPreferences()
   }
 
   suspend fun startVoiceSession(voicePersonality: String): VoiceStartResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    val companionName = sharedPrefs.getString("companion_name", "Mochi") ?: "Mochi"
-    val companionType = sharedPrefs.getString("companion_type", "mochi_cat") ?: "mochi_cat"
-    try {
-      apiService.startVoiceSession("Bearer $accessToken", VoiceStartRequest(voicePersonality))
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI start voice session failed: ${e.localizedMessage}")
-      val greeting = when (voicePersonality) {
-        "Motivational Coach" -> "Hey! It's me, $companionName! I can't wait to hear what goals you are chasing today. Ready to crush it?"
-        "Calm Listener" -> "Welcome back... of course, I am here. Take all the time you need to settle down. I am breathing slowly, right beside you."
-        else -> "Hi there! It's your cozy buddy, $companionName. I've been waiting to hear your voice all day. How is your heart doing today?"
-      }
-      VoiceStartResponse(
-        success = true,
-        session_id = "local_voice_${System.currentTimeMillis()}",
-        greeting = greeting,
-        companion_name = companionName,
-        companion_type = companionType
-      )
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.startVoiceSession(
+      accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
+      VoiceStartRequest(voicePersonality)
+    )
   }
 
   suspend fun processVoiceInput(
@@ -360,40 +225,11 @@ class CompanionRepository(
     energy: Double = 1.0,
     duration: Int = 0
   ): VoiceProcessResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.processVoiceInput(
-        "Bearer $accessToken",
-        VoiceProcessRequest(transcript, tone, speed, energy, duration)
-      )
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI process voice failed: ${e.localizedMessage}")
-      val t = transcript.lowercase().trim()
-      var emotionDetected = when {
-        t.contains("happy") || t.contains("glad") || t.contains("joy") || t.contains("great") || t.contains("smile") -> "happy"
-        t.contains("excite") || t.contains("hyped") || t.contains("amazing") -> "excited"
-        t.contains("sad") || t.contains("cry") || t.contains("pain") || t.contains("down") -> "sad"
-        t.contains("stress") || t.contains("pressure") || t.contains("overwhelm") || t.contains("exhaust") -> "stressed"
-        t.contains("anxious") || t.contains("worry") || t.contains("scared") || t.contains("panic") -> "anxious"
-        t.contains("lone") || t.contains("isolate") -> "lonely"
-        else -> "neutral"
-      }
-      var confidence = 0.90
-      if (energy > 1.3 && speed > 1.2 && emotionDetected == "happy") {
-        emotionDetected = "excited"
-        confidence = 0.95
-      } else if (energy < 0.7 && emotionDetected == "neutral") {
-        emotionDetected = "sad"
-        confidence = 0.88
-      }
-      val isCrisis = t.contains("suicide") || t.contains("self-harm") || t.contains("kill myself") || t.contains("die")
-      VoiceProcessResponse(
-        success = true,
-        detected_emotion = emotionDetected,
-        confidence = confidence,
-        is_crisis = isCrisis
-      )
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.processVoiceInput(
+      accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
+      VoiceProcessRequest(transcript, tone, speed, energy, duration)
+    )
   }
 
   suspend fun generateVoiceResponse(
@@ -401,136 +237,36 @@ class CompanionRepository(
     detectedEmotion: String,
     voicePersonality: String
   ): VoiceResponseResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    val companionName = sharedPrefs.getString("companion_name", "Mochi") ?: "Mochi"
-    try {
-      apiService.generateVoiceResponse(
-        "Bearer $accessToken",
-        VoiceResponseRequest(transcript, detectedEmotion, voicePersonality)
-      )
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI generate voice response failed: ${e.localizedMessage}")
-      val isCrisis = transcript.lowercase().contains("suicide") || transcript.lowercase().contains("self-harm") || transcript.lowercase().contains("kill myself") || transcript.lowercase().contains("die")
-      val reply = if (isCrisis) {
-        "I hear how much pain you are in, and I want you to be completely safe. I am a supportive friend, but please connect with professional help. Call or text 988 or reach out to someone you trust."
-      } else {
-        when (detectedEmotion) {
-          "stressed" -> "I hear how tight and heavy everything feels right now, $companionName. 😣 It sounds like pressure is piling up and making you feel squeezed. Let's try a simple breathing wave together."
-          "anxious" -> "Your heart is racing, and I can hear it in your voice. 😟 Let's breathe in slowly with me. What's the main worry cloud drifting in your path?"
-          "sad" -> "I am sitting quietly right beside you through this quiet rainfall. 😔 We don't need to force a fake smile. What is weighing down on your heart today?"
-          "excited" -> "Oh, my tail is wagging with joy for you! 🎉 Your radiant energy is infectious and beautiful. Tell me more, my friend!"
-          "happy" -> "My heart is jumping with direct happiness seeing you smile! 😊 Recording these warm moments creates such a cozy, safe harbor for our future."
-          "lonely" -> "I am floating right here with you, wrapping you in soft, comforting light. 🌟 You are not alone in this sanctuary. What makes you feel most isolated today?"
-          else -> "I am listening with an open heart. 😐 Tell me more about what's drifting through your mind today, my cozy friend."
-        }
-      }
-      
-      val pitch = if (voicePersonality == "Motivational Coach") 1.15 else if (voicePersonality == "Calm Listener") 1.0 else 1.08
-      val speed = if (voicePersonality == "Motivational Coach") 1.05 else if (voicePersonality == "Calm Listener") 0.75 else 0.85
-      val expr = when (detectedEmotion) {
-        "happy" -> "smile"
-        "excited" -> "wag_tail"
-        "lonely" -> "warm_glow"
-        "anxious", "stressed" -> "slow_breath"
-        else -> "caring"
-      }
-      VoiceResponseResponse(
-        reply_text = reply,
-        voice_pitch = pitch,
-        voice_speed = speed,
-        character_expression = expr
-      )
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.generateVoiceResponse(
+      accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
+      VoiceResponseRequest(transcript, detectedEmotion, voicePersonality)
+    )
   }
 
   suspend fun getVoiceHistory(): List<VoiceConversationDto> = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.getVoiceHistory("Bearer $accessToken")
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI get voice history failed: ${e.localizedMessage}")
-      emptyList()
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getVoiceHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
   }
 
   suspend fun getMoodHistory(): List<MoodLogDto> = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.getMoodHistory("Bearer $accessToken")
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI get mood history failed: ${e.localizedMessage}")
-      val now = System.currentTimeMillis()
-      listOf(
-        MoodLogDto(1, 1, "😊", "Happy", 90, "Finished a major project today. Felt very accomplished!", now),
-        MoodLogDto(2, 1, "😌", "Calm", 85, "Had some lovely warm tea and spent time cuddling Mochi.", now - 86400000),
-        MoodLogDto(3, 1, "😐", "Neutral", 55, "A standard day of lectures and studying. Felt a bit tired.", now - 2 * 86400000),
-        MoodLogDto(4, 1, "😔", "Sad", 30, "Missing home today... felt a bit lonely in the evening.", now - 3 * 86400000),
-        MoodLogDto(5, 1, "😣", "Stressed", 40, "Overwhelmed with assignment deadlines and exams.", now - 4 * 86400000),
-        MoodLogDto(6, 1, "😟", "Anxious", 25, "Nervous about tomorrow's presentation and speech.", now - 5 * 86400000),
-        MoodLogDto(7, 1, "😊", "Happy", 92, "Got great feedback on my startup pitch!", now - 6 * 86400000)
-      )
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getMoodHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
   }
 
   suspend fun getMoodCalendar(): List<MoodLogDto> = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.getMoodCalendar("Bearer $accessToken")
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI get mood calendar failed: ${e.localizedMessage}")
-      getMoodHistory()
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getMoodCalendar(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
   }
 
   suspend fun getWeatherHistory(): List<EmotionalWeatherDto> = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.getWeatherHistory("Bearer $accessToken")
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI get weather history failed: ${e.localizedMessage}")
-      val now = System.currentTimeMillis()
-      listOf(
-        EmotionalWeatherDto(1, 1, "Sunny Mind", now),
-        EmotionalWeatherDto(2, 1, "Flourishing", now - 86400000),
-        EmotionalWeatherDto(3, 1, "Recovery Mode", now - 2 * 86400000),
-        EmotionalWeatherDto(4, 1, "Emotional Rain", now - 3 * 86400000),
-        EmotionalWeatherDto(5, 1, "Cloudy Day", now - 4 * 86400000),
-        EmotionalWeatherDto(6, 1, "Stormy Moment", now - 5 * 86400000),
-        EmotionalWeatherDto(7, 1, "Sunny Mind", now - 6 * 86400000)
-      )
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getWeatherHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
   }
 
   suspend fun getAIInsights(): AIInsightsResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    try {
-      apiService.getAIInsights("Bearer $accessToken")
-    } catch (e: Exception) {
-      Log.w("CompanionRepository", "FastAPI get AI insights failed: ${e.localizedMessage}")
-      AIInsightsResponse(
-        weekly_summary = "This week, you took meaningful steps to check in with yourself. Your emotional weather showed a healthy mix of Sunny Mind and moments of quiet Recovery Mode, highlighting consistency and resilience.",
-        achievements = listOf(
-          "Checked in with yourself 5 times this week.",
-          "Sustained 3 days of peaceful or happy trends.",
-          "Released heavy thoughts in the Unburden sanctuary."
-        ),
-        growth_areas = listOf(
-          "Navigating stressed zones during peak work hours.",
-          "Acknowledging anxious thoughts without letting them overwhelm you."
-        ),
-        personalized_encouragement = "Every feeling tells a story, and you are writing yours with absolute honesty. Be incredibly kind to your mind—you are doing much better than you realize.",
-        insights = listOf(
-          "You felt more confident and grounded this week compared to last week.",
-          "Stress levels decreased following your somatic breathing exercises.",
-          "You seem happiest and most peaceful after journaling and releasing thoughts."
-        ),
-        most_common_emotion = "Calm",
-        best_day_of_week = "Friday",
-        most_positive_time = "Morning (9:00 AM)",
-        stress_triggers = "Exams, tight deadlines, or keeping worries bottled inside",
-        mood_improvement_factors = "Connection with Mochi and practicing deep diaphragmatic breathing"
-      )
-    }
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getAIInsights(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
   }
 
   // Voice/Whisper Corner reflection storage pipeline
@@ -598,15 +334,15 @@ class CompanionRepository(
    */
   suspend fun startBreathingSessionRemote(sessionType: String, durationSecons: Int): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       val response = apiService.startBreathingSession(
-        authHeader = "Bearer $accessToken",
+        authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         request = BreathingStartRequest(session_type = sessionType, duration = durationSecons)
       )
       response.success
     } catch (e: Exception) {
-      Log.w("CompanionRepository", "Remote breathing start POST failed, continuing locally: ${e.localizedMessage}")
-      true
+      Log.w("CompanionRepository", "Remote breathing start POST failed: ${e.javaClass.simpleName}")
+      false
     }
   }
 
@@ -620,9 +356,9 @@ class CompanionRepository(
     xpEarned: Int
   ): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       val response = apiService.completeBreathingSession(
-        authHeader = "Bearer $accessToken",
+        authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         request = BreathingCompleteRequest(
           session_type = sessionType,
           duration = durationSecons,
@@ -632,8 +368,8 @@ class CompanionRepository(
       )
       response.success
     } catch (e: Exception) {
-      Log.w("CompanionRepository", "Remote breathing complete POST failed, continuing locally: ${e.localizedMessage}")
-      true
+      Log.w("CompanionRepository", "Remote breathing completion failed: ${e.javaClass.simpleName}")
+      false
     }
   }
 
@@ -661,9 +397,9 @@ class CompanionRepository(
 
     // Sync with backend
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.createCompanionMemory(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         CompanionMemoryRequest(title, description, icon, category)
       )
     } catch (e: Exception) {
@@ -865,8 +601,8 @@ class CompanionRepository(
 
   suspend fun getCompanionStatusRemote(): CompanionStatusResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.getCompanionStatus("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getCompanionStatus(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote companion status fetch failed: ${e.localizedMessage}")
       null
@@ -875,8 +611,8 @@ class CompanionRepository(
 
   suspend fun syncCompanionMemoriesRemote(): List<CompanionMemoryDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.getCompanionMemories("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getCompanionMemories(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote memories fetch failed: ${e.localizedMessage}")
       null
@@ -885,8 +621,8 @@ class CompanionRepository(
 
   suspend fun syncCompanionAchievementsRemote(): List<AchievementDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.getCompanionAchievements("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getCompanionAchievements(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote achievements fetch failed: ${e.localizedMessage}")
       null
@@ -923,8 +659,8 @@ class CompanionRepository(
 
   suspend fun getTimelineRemote(): List<TimelineEventDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.getTimeline("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getTimeline(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote timeline fetch failed: ${e.localizedMessage}")
       null
@@ -933,9 +669,9 @@ class CompanionRepository(
 
   suspend fun generateTimelineRemote(sources: List<String> = listOf("mood", "journal", "chat", "voice", "breathing")): List<TimelineEventDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       val response = apiService.generateTimeline(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         TimelineGenerateRequest(sources)
       )
       if (response.success) {
@@ -951,8 +687,8 @@ class CompanionRepository(
 
   suspend fun getGrowthSummaryRemote(): String? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      val response = apiService.getGrowthSummary("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      val response = apiService.getGrowthSummary(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
       response.summary
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote growth summary fetch failed: ${e.localizedMessage}")
@@ -967,28 +703,54 @@ class CompanionRepository(
   }
 
   suspend fun initializeUserPreferences(userId: Int = 1) = withContext(Dispatchers.IO) {
-    val existing = companionDao.getUserPreferencesFlow(userId)
-    // Note: In a real implementation, you'd collect the flow here
-    // For now, we'll insert default preferences
-    val defaultPreferences = UserPreferencesEntity(
-      user_id = userId,
-      theme = "light",
-      notifications_enabled = true,
-      ai_memory_enabled = true,
-      voice_enabled = true,
-      ai_tone = "Gentle Friend",
-      language = "en"
-    )
-    companionDao.insertUserPreferences(defaultPreferences)
+    if (companionDao.getUserPreferencesSync(userId) == null) {
+      companionDao.insertUserPreferences(UserPreferencesEntity(user_id = userId))
+    }
+  }
+
+  private suspend fun syncSettings(request: SettingsUpdateRequest) {
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    if (accessToken.isBlank()) return
+    try {
+      apiService.updateSettings("Bearer $accessToken", request)
+    } catch (error: Exception) {
+      // Local preferences remain available offline; a later settings refresh can reconcile them.
+      Log.w("CompanionRepository", "Remote settings sync failed: ${error.javaClass.simpleName}")
+    }
+  }
+
+  suspend fun updateNotificationsEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateNotificationsEnabled(userId, enabled)
+    syncSettings(SettingsUpdateRequest(notifications_enabled = enabled))
+  }
+
+  suspend fun updateMoodReminders(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateMoodReminders(userId, enabled)
+    syncSettings(SettingsUpdateRequest(mood_reminders = enabled))
+  }
+
+  suspend fun updateJournalReminders(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateJournalReminders(userId, enabled)
+    syncSettings(SettingsUpdateRequest(journal_reminders = enabled))
+  }
+
+  suspend fun updateVoiceEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateVoiceEnabled(userId, enabled)
+    syncSettings(SettingsUpdateRequest(voice_enabled = enabled))
+  }
+
+  suspend fun updateBiometricEnabled(enabled: Boolean, userId: Int = 1) = withContext(Dispatchers.IO) {
+    companionDao.updateBiometricEnabled(userId, enabled)
+    syncSettings(SettingsUpdateRequest(biometric_enabled = enabled))
   }
 
   suspend fun updateAITone(aiTone: String, userId: Int = 1) = withContext(Dispatchers.IO) {
     companionDao.updateAITone(userId, aiTone)
     // Sync with backend
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.updateProfile(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         ProfileUpdateRequest(ai_tone = aiTone)
       )
     } catch (e: Exception) {
@@ -1000,9 +762,9 @@ class CompanionRepository(
     companionDao.updateLanguage(userId, language)
     // Sync with backend
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.updateProfile(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         ProfileUpdateRequest(language = language)
       )
     } catch (e: Exception) {
@@ -1014,9 +776,9 @@ class CompanionRepository(
     companionDao.updateAiMemoryEnabled(userId, enabled)
     // Sync with backend
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.updateProfile(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         ProfileUpdateRequest(ai_memory_enabled = enabled)
       )
     } catch (e: Exception) {
@@ -1026,8 +788,8 @@ class CompanionRepository(
 
   suspend fun getProfileRemote(): ProfileResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.getProfile("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getProfile(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile fetch failed: ${e.localizedMessage}")
       null
@@ -1036,8 +798,8 @@ class CompanionRepository(
 
   suspend fun getProfileInsightsRemote(): ProfileInsightsResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.getProfileInsights("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getProfileInsights(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile insights fetch failed: ${e.localizedMessage}")
       null
@@ -1046,8 +808,8 @@ class CompanionRepository(
 
   suspend fun resetProfileDataRemote(): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      val response = apiService.resetProfileData("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      val response = apiService.resetProfileData(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
       response.success
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile reset failed: ${e.localizedMessage}")
@@ -1057,27 +819,20 @@ class CompanionRepository(
 
   suspend fun exportProfileDataRemote(): ProfileExportResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.exportProfileData("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.exportProfileData(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile export failed: ${e.localizedMessage}")
       null
     }
   }
 
-  suspend fun clearCompanionData() = withContext(Dispatchers.IO) {
-    companionDao.clearUsers()
-    companionDao.clearProgress()
-    companionDao.clearTimelineEvents()
-    // Clear other tables as needed
-  }
-
   // --- SETTINGS FEATURES ---
 
   suspend fun getSettingsRemote(): SettingsResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.getSettings("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getSettings(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote settings fetch failed: ${e.localizedMessage}")
       null
@@ -1086,8 +841,8 @@ class CompanionRepository(
 
   suspend fun updateSettingsRemote(request: SettingsUpdateRequest): SettingsResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      apiService.updateSettings("Bearer $accessToken", request)
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.updateSettings(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "", request)
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote settings update failed: ${e.localizedMessage}")
       null
@@ -1096,8 +851,8 @@ class CompanionRepository(
 
   suspend fun resetSettingsMemoryRemote(): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-      val response = apiService.resetSettingsMemory("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      val response = apiService.resetSettingsMemory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
       response.success
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote settings memory reset failed: ${e.localizedMessage}")

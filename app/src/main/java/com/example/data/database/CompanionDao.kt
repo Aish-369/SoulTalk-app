@@ -44,6 +44,28 @@ interface CompanionDao {
   @Query("DELETE FROM companion_progress")
   suspend fun clearProgress()
 
+  // Clear locally cached user-owned data on logout or account switching.
+  @Query("DELETE FROM voice_memories")
+  suspend fun clearVoiceMemories()
+
+  @Query("DELETE FROM breathing_sessions")
+  suspend fun clearBreathingSessions()
+
+  @Query("DELETE FROM companion_memories")
+  suspend fun clearCompanionMemories()
+
+  @Query("DELETE FROM achievements")
+  suspend fun clearAchievements()
+
+  @Query("DELETE FROM companion_customization")
+  suspend fun clearCompanionCustomization()
+
+  @Query("DELETE FROM timeline_events")
+  suspend fun clearAllTimelineEvents()
+
+  @Query("DELETE FROM user_preferences")
+  suspend fun clearUserPreferences()
+
   // Companion Memories
   @Query("SELECT * FROM companion_memories WHERE user_id = :userId ORDER BY created_at DESC")
   fun getMemoriesFlow(userId: Int = 1): Flow<List<CompanionMemoryEntity>>
@@ -91,6 +113,9 @@ interface CompanionDao {
   @Query("SELECT * FROM user_preferences WHERE user_id = :userId LIMIT 1")
   fun getUserPreferencesFlow(userId: Int = 1): Flow<UserPreferencesEntity?>
 
+  @Query("SELECT * FROM user_preferences WHERE user_id = :userId LIMIT 1")
+  suspend fun getUserPreferencesSync(userId: Int = 1): UserPreferencesEntity?
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertUserPreferences(preferences: UserPreferencesEntity)
 
@@ -105,4 +130,17 @@ interface CompanionDao {
 
   @Query("UPDATE user_preferences SET notifications_enabled = :enabled WHERE user_id = :userId")
   suspend fun updateNotificationsEnabled(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET voice_enabled = :enabled WHERE user_id = :userId")
+  suspend fun updateVoiceEnabled(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET mood_reminders = :enabled WHERE user_id = :userId")
+  suspend fun updateMoodReminders(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET journal_reminders = :enabled WHERE user_id = :userId")
+  suspend fun updateJournalReminders(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET biometric_enabled = :enabled WHERE user_id = :userId")
+  suspend fun updateBiometricEnabled(userId: Int, enabled: Boolean)
+
 }

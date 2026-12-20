@@ -6,11 +6,13 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.util.concurrent.TimeUnit
 import com.example.core.ApiConfig
+import com.example.security.SessionAuthenticator
 
 data class CompanionSelectionRequest(
   val companion_type: String,
@@ -36,7 +38,8 @@ data class MoodLogResponse(
 data class ChatSendRequest(
   val message: String,
   val user_id: String? = null,
-  val emotion: String? = null
+  val emotion: String? = null,
+  val incognito: Boolean = false
 )
 
 data class ChatSendResponse(
@@ -328,7 +331,9 @@ data class ProfileResetResponse(
 
 data class ProfileExportResponse(
   val success: Boolean,
-  val data_url: String? = null,
+  val exported_at: String? = null,
+  val user_id: String? = null,
+  val data: Map<String, Any?>? = null,
   val message: String
 )
 
@@ -580,6 +585,7 @@ interface CompanionApiService {
         .connectTimeout(ApiConfig.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(ApiConfig.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .writeTimeout(ApiConfig.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .authenticator(SessionAuthenticator())
         .addInterceptor { chain ->
           val originalRequest = chain.request()
           val requestBuilder = originalRequest.newBuilder()

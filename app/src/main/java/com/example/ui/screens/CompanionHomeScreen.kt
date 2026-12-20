@@ -13,14 +13,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.BorderStroke
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -30,13 +31,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.database.CompanionProgressEntity
 import com.example.data.database.UserEntity
 import com.example.data.repository.CompanionRepository
 import com.example.ui.theme.*
 import com.example.ui.theme.WolfieVoiceLines
-import com.example.ui.components.WolfieCharacter
+import com.example.ui.components.WolfieThreeDCharacter
 import com.example.ui.components.WolfieEmotion
 import com.example.ui.components.WolfieSize
 import kotlinx.coroutines.delay
@@ -551,7 +553,7 @@ fun InteractiveCompanion(
         )
         Box(
           modifier = Modifier
-            .size(280.dp - (index * 40.dp))
+            .size(280.dp - (index * 40).dp)
             .clip(CircleShape)
             .background(SageGreen.copy(alpha = glowAlpha * 0.3f))
         )
@@ -565,7 +567,7 @@ fun InteractiveCompanion(
           .zIndex(1f),
         contentAlignment = Alignment.Center
       ) {
-        WolfieCharacter(
+        WolfieThreeDCharacter(
           emotion = currentEmotion,
           size = WolfieSize.LARGE,
           modifier = Modifier.size(200.dp)
@@ -1106,10 +1108,10 @@ fun LevelUpCelebration(
       .background(
         Brush.verticalGradient(
           colors = listOf(
-            selectedTheme.primaryColor,
-            selectedTheme.secondaryColor
+            selectedTheme.primaryColor.copy(alpha = 0.95f),
+            selectedTheme.secondaryColor.copy(alpha = 0.95f)
           )
-        ).copy(alpha = 0.95f)
+        )
       )
       .clickable(onClick = onDismiss),
     contentAlignment = Alignment.Center
@@ -1137,8 +1139,8 @@ fun LevelUpCelebration(
         Box(
           modifier = Modifier
             .offset(
-              x = (radius.value * kotlin.math.cos(kotlin.math.Math.toRadians(angle))).dp,
-              y = (radius.value * kotlin.math.sin(kotlin.math.Math.toRadians(angle))).dp
+              x = (radius.value * kotlin.math.cos(java.lang.Math.toRadians(angle))).dp,
+              y = (radius.value * kotlin.math.sin(java.lang.Math.toRadians(angle))).dp
             )
         ) {
           Text(
@@ -1559,6 +1561,10 @@ fun CompanionReactionOverlay(
                 CompanionReaction.WAG_TAIL -> "💨"
                 CompanionReaction.WAVE -> "👋"
                 CompanionReaction.HEART -> "❤️"
+                CompanionReaction.SUPPORTIVE -> "🤗"
+                CompanionReaction.PROUD -> "🥰"
+                CompanionReaction.REFLECTIVE -> "🤔"
+                CompanionReaction.CELEBRATORY -> "🎉"
               },
               style = MaterialTheme.typography.displayLarge,
               fontSize = 64.sp
@@ -1571,6 +1577,10 @@ fun CompanionReactionOverlay(
                 CompanionReaction.WAG_TAIL -> "I love spending time with you!"
                 CompanionReaction.WAVE -> "Hello there, friend!"
                 CompanionReaction.HEART -> "You're the best!"
+                CompanionReaction.SUPPORTIVE -> "I'm right here beside you."
+                CompanionReaction.PROUD -> "I'm proud of your progress."
+                CompanionReaction.REFLECTIVE -> "Let's take a moment to reflect."
+                CompanionReaction.CELEBRATORY -> "You've come so far!"
               },
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.SemiBold,

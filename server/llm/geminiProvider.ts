@@ -16,14 +16,16 @@ export class GeminiLLMProvider implements LLMProvider {
   }
 
   private getClient(): GoogleGenAI | null {
-    if (!this.ai && process.env.GEMINI_API_KEY) {
-      this.ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!this.ai && apiKey && !/^NOT_CONFIGURED$/i.test(apiKey)) {
+      this.ai = new GoogleGenAI({ apiKey });
     }
     return this.ai;
   }
 
   public async isAvailable(): Promise<boolean> {
-    return Boolean(process.env.GEMINI_API_KEY);
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    return Boolean(apiKey && !/^NOT_CONFIGURED$/i.test(apiKey));
   }
 
   public async generateCompletion(req: CompletionRequest): Promise<CompletionResponse> {
@@ -40,11 +42,7 @@ export class GeminiLLMProvider implements LLMProvider {
       };
     }
 
-    // Development logging for prompt verification (no secrets)
-    if (process.env.NODE_ENV !== 'production') {
-      console.log(`[GeminiLLMProvider] Sending prompt for user message: "${req.userMessage.slice(0, 80)}"`);
-      console.log(`[GeminiLLMProvider] System Prompt length: ${req.systemPrompt.length} chars | History turns: ${req.messages.length}`);
-    }
+    // Never log user messages or private conversation content.
 
     // Build conversation contents for generateContent
     const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];

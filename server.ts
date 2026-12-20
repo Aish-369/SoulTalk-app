@@ -24,10 +24,14 @@ import {
   generateRefreshToken,
   hashToken,
   verifyJwtToken,
+  getJwtSecret,
   requireAuth,
   optionalAuth,
   AuthenticatedRequest
 } from './server/auth';
+
+// Fail fast in managed production environments if a stable shared JWT secret is missing.
+getJwtSecret();
 
 // Rate Limiting Store (Sliding Window by User ID or IP)
 interface RateLimitRecord {
@@ -38,20 +42,9 @@ const rateLimitMap = new Map<string, RateLimitRecord>();
 
 function rateLimiter(limit: number = 30, windowMs: number = 60000, endpointName: string = 'endpoint') {
   return (req: AuthenticatedRequest, res: express.Response, next: express.NextFunction) => {
-    // If user object not yet attached by middleware, try inspecting Authorization header directly
-    let userId = req.user?.id;
-    if (!userId && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-      try {
-        const token = req.headers.authorization.substring(7).trim();
-        const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
-        if (payload && payload.userId) {
-          userId = payload.userId;
-        }
-      } catch (e) {
-        // Fall back to IP
-      }
-    }
-
+    // Use only an identity already verified by authentication middleware.
+    // Never trust a decoded-but-unverified JWT payload for rate-limit identity.
+    const userId = req.user?.id;
     const key = userId ? `user_${userId}_${endpointName}` : `ip_${req.ip || req.socket.remoteAddress || '127.0.0.1'}_${endpointName}`;
     const now = Date.now();
     const record = rateLimitMap.get(key);
@@ -114,13 +107,8 @@ async function startServer() {
     origin: (origin, callback) => {
       // Allow requests with no origin (like native Android Retrofit requests, curl, server-to-server)
       if (!origin) return callback(null, true);
-      if (
-        allowedOrigins.includes(origin) ||
-        origin.endsWith('.run.app') ||
-        origin.endsWith('.aistudio.google') ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1')
-      ) {
+      const isLocalDevelopmentOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+      if (allowedOrigins.includes(origin) || isLocalDevelopmentOrigin) {
         return callback(null, true);
       }
       return callback(null, false);
@@ -254,7 +242,7 @@ async function startServer() {
     res.json({
       status: 'online_and_self_hosted_ready',
       timestamp: new Date().toISOString(),
-      offline_capable: true,
+      offline_capable: false,
       llm: {
         architecture: 'Self-Hosted Open-Source LLM',
         provider: llmConfig.providerType,
@@ -345,7 +333,10 @@ async function startServer() {
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(createdUser);
     try {
       await dbService.storeRefreshToken(createdUser.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    } catch (error: any) {
+      console.error('[Auth] Registration session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Account created, but a secure session could not be established. Please try logging in again.' });
+    }
 
     const numericId = parseInt(String(createdUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
 
@@ -393,7 +384,10 @@ async function startServer() {
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(user);
     try {
       await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    } catch (error: any) {
+      console.error('[Auth] Login session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'A secure session could not be established. Please try again.' });
+    }
 
     const numericId = parseInt(String(user.id).replace(/\D/g, '').slice(-8) || '1', 10);
 
@@ -418,28 +412,69 @@ async function startServer() {
     });
   });
 
-  // Google OAuth Login / Sync
+  // Google OAuth Login / Sync. Never trust client-supplied email/name without verifying the ID token.
   app.post(['/api/auth/google', '/auth/google'], async (req, res) => {
-    const {
-      companion_name = 'Wolfie',
-      companion_type = 'wolfie_guardian',
-      personality_type = 'Gentle Friend'
-    } = req.body;
-    const email = req.body.email ? String(req.body.email).toLowerCase().trim() : `google_${crypto.randomBytes(6).toString('hex')}@soultalk.app`;
-    const name = req.body.name || 'Google Friend';
+    const idToken = typeof req.body?.id_token === 'string' ? req.body.id_token.trim() : '';
+    const configuredGoogleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const googleClientId = configuredGoogleClientId && !/^NOT_CONFIGURED$/i.test(configuredGoogleClientId)
+      ? configuredGoogleClientId
+      : undefined;
 
-    let user = await dbService.getUserByEmail(email);
+    if (!idToken) {
+      return res.status(400).json({ success: false, error: 'A Google ID token is required.' });
+    }
+    if (!googleClientId) {
+      console.error('[Auth] GOOGLE_CLIENT_ID is not configured; Google sign-in is unavailable.');
+      return res.status(503).json({ success: false, error: 'Google sign-in is not configured on this server.' });
+    }
+
+    let googleClaims: any;
+    try {
+      const verificationUrl = new URL('https://oauth2.googleapis.com/tokeninfo');
+      verificationUrl.searchParams.set('id_token', idToken);
+      const verificationResponse = await fetch(verificationUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!verificationResponse.ok) {
+        return res.status(401).json({ success: false, error: 'Google identity could not be verified.' });
+      }
+      googleClaims = await verificationResponse.json();
+    } catch (error: any) {
+      console.warn('[Auth] Google token verification unavailable:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Google identity verification is temporarily unavailable.' });
+    }
+
+    const verifiedEmail = typeof googleClaims?.email === 'string'
+      ? googleClaims.email.toLowerCase().trim()
+      : '';
+    const emailVerified = googleClaims?.email_verified === true || googleClaims?.email_verified === 'true';
+    if (googleClaims?.aud !== googleClientId || !emailVerified || !verifiedEmail) {
+      return res.status(401).json({ success: false, error: 'Google identity token is invalid or not verified for this app.' });
+    }
+
+    const companionName = typeof req.body?.companion_name === 'string' && req.body.companion_name.trim()
+      ? req.body.companion_name.trim().slice(0, 40)
+      : 'Wolfie';
+    const companionType = 'wolfie';
+    const personalityType = 'wise_supportive_emotionally_intelligent';
+    const verifiedName = typeof googleClaims?.name === 'string' && googleClaims.name.trim()
+      ? googleClaims.name.trim().slice(0, 100)
+      : 'Google Friend';
+
+    let user = await dbService.getUserByEmail(verifiedEmail);
     if (!user) {
-      const { hash, salt } = hashPassword(crypto.randomBytes(16).toString('hex'));
+      const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
       user = await dbService.createUser({
         id: `usr_g_${crypto.randomBytes(8).toString('hex')}`,
-        name,
-        email,
+        name: verifiedName,
+        email: verifiedEmail,
         password_hash: hash,
         password_salt: salt,
-        companion_name,
-        companion_type,
-        personality_type,
+        companion_name: companionName,
+        companion_type: companionType,
+        personality_type: personalityType,
         language: 'mr',
         is_guest: false
       });
@@ -449,10 +484,12 @@ async function startServer() {
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(user);
     try {
       await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    } catch (error: any) {
+      console.error('[Auth] Google session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'A secure session could not be established. Please try again.' });
+    }
 
     const numericId = parseInt(String(user.id).replace(/\D/g, '').slice(-8) || '1', 10);
-
     res.json({
       success: true,
       token: accessToken,
@@ -505,7 +542,10 @@ async function startServer() {
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(guestUser);
     try {
       await dbService.storeRefreshToken(guestUser.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    } catch (error: any) {
+      console.error('[Auth] Guest session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'A secure guest session could not be established. Please try again.' });
+    }
 
     const numericId = parseInt(String(guestUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
 
@@ -562,26 +602,35 @@ async function startServer() {
       return res.status(401).json({ success: false, error: 'Invalid or expired refresh token.' });
     }
 
-    const user = await dbService.getUserById(payload.userId);
+    let user: DbUser | null;
+    try {
+      user = await dbService.getUserById(payload.userId);
+    } catch (error: any) {
+      console.error('[Auth] Refresh user lookup failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Authentication service is temporarily unavailable.' });
+    }
     if (!user) {
       return res.status(401).json({ success: false, error: 'User no longer exists.' });
     }
 
-    // Atomically verify and consume old refresh token to prevent concurrent replay attacks
-    try {
-      const consumed = await dbService.consumeRefreshToken(user.id, hashToken(refreshToken));
-      if (!consumed) {
-        return res.status(401).json({ success: false, error: 'Refresh token has been revoked, expired, or already used.' });
-      }
-    } catch (e: any) {
-      return res.status(500).json({ success: false, error: 'Failed to process refresh token rotation.' });
-    }
-
+    // Rotate the refresh token and persist its replacement in one atomic database statement.
     const newAccessToken = generateAccessToken(user);
     const { token: newRefreshToken, tokenId, expiresAt } = generateRefreshToken(user);
     try {
-      await dbService.storeRefreshToken(user.id, tokenId, hashToken(newRefreshToken), expiresAt);
-    } catch (e) {}
+      const rotated = await dbService.rotateRefreshToken(
+        user.id,
+        hashToken(refreshToken),
+        tokenId,
+        hashToken(newRefreshToken),
+        expiresAt
+      );
+      if (!rotated) {
+        return res.status(401).json({ success: false, error: 'Refresh token has been revoked, expired, or already used.' });
+      }
+    } catch (error: any) {
+      console.error('[Auth] Refresh token rotation failed:', error?.message || error);
+      return res.status(500).json({ success: false, error: 'Failed to process refresh token rotation.' });
+    }
 
     res.json({
       success: true,
@@ -603,8 +652,11 @@ async function startServer() {
       if (req.user) {
         await dbService.revokeAllUserRefreshTokens(req.user.id);
       }
-    } catch (e) {}
-    res.json({ success: true, message: 'Logged out successfully. All refresh sessions revoked.' });
+      return res.json({ success: true, message: 'Logged out successfully. Refresh session revocation completed.' });
+    } catch (error: any) {
+      console.error('[Auth] Logout session revocation failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'The server could not revoke this session. Local credentials should still be cleared.' });
+    }
   });
 
   // ==========================================
@@ -639,9 +691,32 @@ async function startServer() {
     res.json(formatted);
   });
 
+  // Clear only the current user's chat history; preserve all other account data.
+  app.delete(['/api/chat/history', '/chat/history'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    await dbService.deleteChatHistory(currentUser.id);
+    res.json({ success: true, message: 'Chat history cleared.' });
+  });
+
   // Core Chat / Companion Send Handler (Strictly User-Scoped & Rate-Limited)
   const handleChat = async (req: AuthenticatedRequest, res: express.Response) => {
-    const currentUser = await resolveOrCreateUser(req);
+    const incognito = req.body?.incognito === true;
+    // Incognito requests use an in-memory identity only. They must never create a guest
+    // account or touch persistent chat, memory, mood, or analytics records.
+    const currentUser: DbUser = incognito ? {
+      id: 'incognito_ephemeral',
+      name: typeof req.body?.user_name === 'string' ? req.body.user_name.slice(0, 80) : 'Friend',
+      email: 'incognito@invalid.local',
+      password_hash: '',
+      password_salt: '',
+      companion_name: 'Wolfie',
+      companion_type: 'wolfie_guardian',
+      personality_type: 'Gentle Friend',
+      language: typeof req.body?.language === 'string' ? req.body.language : 'mr',
+      is_guest: true,
+      created_at: Date.now(),
+      updated_at: Date.now()
+    } : await resolveOrCreateUser(req);
 
     const {
       message,
@@ -665,10 +740,10 @@ async function startServer() {
     if (crisisCheck.isCrisis && (crisisCheck.level === CrisisLevel.SEVERE || crisisCheck.level === CrisisLevel.HIGH)) {
       const reply = crisisCheck.response || `I hear you are in deep pain. Please call ${HELPLINE_RESOURCES.teleManas} right away.`;
       
-      // Persist in User's Isolated History
-      await dbService.addChatMessage(currentUser.id, 'user', userText, 'SAD', 1.0);
-      const companionMsg = await dbService.addChatMessage(currentUser.id, 'companion', reply, 'SUPPORTIVE', 1.0);
-      const numericId = parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10);
+      // Crisis support is always delivered, but incognito conversations are not persisted.
+      if (!incognito) await dbService.addChatMessage(currentUser.id, 'user', userText, 'SAD', 1.0);
+      const companionMsg = incognito ? null : await dbService.addChatMessage(currentUser.id, 'companion', reply, 'SUPPORTIVE', 1.0);
+      const numericId = companionMsg ? parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10) : 0;
 
       return res.json({
         success: true,
@@ -678,6 +753,7 @@ async function startServer() {
         emotion: 'SUPPORTIVE',
         confidence: crisisCheck.confidence,
         is_crisis: true,
+        ...(incognito ? { incognito: true } : {}),
         resources: crisisCheck.resources
       });
     }
@@ -687,10 +763,10 @@ async function startServer() {
     const emotionalState = analyzeEmotionalState(userText, crisisCheck.level);
 
     // 3. User-isolated context & persistent memories
-    const userMemories = await dbService.getMemories(currentUser.id);
+    const userMemories = incognito ? [] : await dbService.getMemories(currentUser.id);
     const persistentMemoriesList = userMemories.map(m => `[${m.category}] ${m.title}: ${m.description}`);
 
-    const historyMsgs = await dbService.getChatHistory(currentUser.id, 6);
+    const historyMsgs = incognito ? [] : await dbService.getChatHistory(currentUser.id, 6);
     const recentHistory = historyMsgs.map(m => ({
       role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
       content: m.message
@@ -744,17 +820,32 @@ async function startServer() {
     });
 
     // 7. Generative LLM Generation via Multi-Tier Model Adapter
-    const genResult = await generateCompanionResponse({
-      systemPrompt,
-      userMessage: userText,
-      chatHistory: recentHistory,
-      emotionalState,
-      userName: user_name,
-      companionName: companion_name,
-      generationMode: routing.mode,
-      contextUsed: Boolean(recentThreadSummary || persistentMemoriesList.length > 0),
-      knowledgeRetrieved
-    });
+    let genResult;
+    try {
+      genResult = await generateCompanionResponse({
+        systemPrompt,
+        userMessage: userText,
+        chatHistory: recentHistory,
+        emotionalState,
+        userName: user_name,
+        companionName: companion_name,
+        generationMode: routing.mode,
+        contextUsed: Boolean(recentThreadSummary || persistentMemoriesList.length > 0),
+        knowledgeRetrieved
+      });
+    } catch (generationError: any) {
+      const code = generationError?.message === 'AI_RESPONSE_REJECTED'
+        ? 'AI_RESPONSE_REJECTED'
+        : 'AI_PROVIDER_UNAVAILABLE';
+      console.warn('[Chat] Live AI response unavailable; no scripted response was returned.', code);
+      return res.status(503).json({
+        success: false,
+        code,
+        error: code === 'AI_RESPONSE_REJECTED'
+          ? 'I could not safely prepare a response just now. Please try again.'
+          : 'Wolfie is temporarily unable to connect to the AI service. Please try again shortly.'
+      });
+    }
 
     let replyText = genResult.replyText;
 
@@ -762,41 +853,56 @@ async function startServer() {
     const guard = validateAndSanitizeResponse(replyText, emotionalState, user_name);
     replyText = guard.sanitizedText;
 
-    // Telemetry generation (No sensitive data or tokens logged)
-    const requestId = `req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    const conversationId = String(currentUser.id);
-    const userMessageHash = crypto.createHash('sha256').update(userText).digest('hex').slice(0, 16);
-    const finalPromptHash = crypto.createHash('sha256').update(systemPrompt + '\n' + userText).digest('hex').slice(0, 16);
-    const modelProvider = genResult.modelProvider;
-    const modelName = genResult.modelUsed;
-    const ragDocumentIds = knowledgeSnippets.map(k => k.id || k.topic);
-    const safetyResult = crisisCheck.isCrisis ? `CRISIS_${crisisCheck.level}` : 'SAFE';
-    const emotionResult = emotion;
-    const rawModelResponseHash = crypto.createHash('sha256').update(genResult.rawModelResponse || '').digest('hex').slice(0, 16);
-    const qualityGuardResult = guard.isValid ? 'VALID' : `VIOLATIONS_${guard.violations.length}`;
-    const fallbackUsed = genResult.fallbackUsed;
-    const finalResponseHash = crypto.createHash('sha256').update(replyText).digest('hex').slice(0, 16);
+    // Incognito requests never emit conversation telemetry or write chat rows.
+    let numericMessageId = 0;
+    let responseEmotion = emotion === 'HAPPY' || emotion === 'EXCITED' ? 'HAPPY' : 'SUPPORTIVE';
+    let telemetry: Record<string, unknown> | undefined;
+    if (!incognito) {
+      const requestId = `req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const conversationId = String(currentUser.id);
+      const userMessageHash = crypto.createHash('sha256').update(userText).digest('hex').slice(0, 16);
+      const finalPromptHash = crypto.createHash('sha256').update(systemPrompt + '\\n' + userText).digest('hex').slice(0, 16);
+      const ragDocumentIds = knowledgeSnippets.map(k => k.id || k.topic);
+      const safetyResult = crisisCheck.isCrisis ? `CRISIS_${crisisCheck.level}` : 'SAFE';
+      const rawModelResponseHash = crypto.createHash('sha256').update(genResult.rawModelResponse || '').digest('hex').slice(0, 16);
+      const qualityGuardResult = guard.isValid ? 'VALID' : `VIOLATIONS_${guard.violations.length}`;
+      const finalResponseHash = crypto.createHash('sha256').update(replyText).digest('hex').slice(0, 16);
 
-    console.log(`[Telemetry] REQUEST_ID=${requestId} CONVERSATION_ID=${conversationId} USER_MESSAGE_HASH=${userMessageHash} FINAL_PROMPT_HASH=${finalPromptHash} MODEL_PROVIDER=${modelProvider} MODEL_NAME=${modelName} RAG_DOCUMENT_IDS=[${ragDocumentIds.join(',')}] SAFETY_RESULT=${safetyResult} EMOTION_RESULT=${emotionResult} RAW_MODEL_RESPONSE_HASH=${rawModelResponseHash} QUALITY_GUARD_RESULT=${qualityGuardResult} FALLBACK_USED=${fallbackUsed} FINAL_RESPONSE_HASH=${finalResponseHash}`);
+      console.log(`[Telemetry] REQUEST_ID=${requestId} CONVERSATION_ID=${conversationId} USER_MESSAGE_HASH=${userMessageHash} FINAL_PROMPT_HASH=${finalPromptHash} MODEL_PROVIDER=${genResult.modelProvider} MODEL_NAME=${genResult.modelUsed} RAG_DOCUMENT_IDS=[${ragDocumentIds.join(',')}] SAFETY_RESULT=${safetyResult} EMOTION_RESULT=${emotion} RAW_MODEL_RESPONSE_HASH=${rawModelResponseHash} QUALITY_GUARD_RESULT=${qualityGuardResult} FALLBACK_USED=${genResult.fallbackUsed} FINAL_RESPONSE_HASH=${finalResponseHash}`);
 
-    // Persist in User-Isolated Database
-    await dbService.addChatMessage(currentUser.id, 'user', userText, emotion, emotionConfidence);
-    const companionMsg = await dbService.addChatMessage(
-      currentUser.id,
-      'companion',
-      replyText,
-      emotion === 'HAPPY' || emotion === 'EXCITED' ? 'HAPPY' : 'SUPPORTIVE',
-      1.0
-    );
-
-    const numericMessageId = parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10);
+      await dbService.addChatMessage(currentUser.id, 'user', userText, emotion, emotionConfidence);
+      const companionMsg = await dbService.addChatMessage(
+        currentUser.id,
+        'companion',
+        replyText,
+        responseEmotion,
+        1.0
+      );
+      numericMessageId = parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10);
+      responseEmotion = companionMsg.emotion;
+      telemetry = {
+        request_id: requestId,
+        conversation_id: conversationId,
+        user_message_hash: userMessageHash,
+        final_prompt_hash: finalPromptHash,
+        model_provider: genResult.modelProvider,
+        model_name: genResult.modelUsed,
+        rag_document_ids: knowledgeSnippets.map(k => k.id || k.topic),
+        safety_result: crisisCheck.isCrisis ? `CRISIS_${crisisCheck.level}` : 'SAFE',
+        emotion_result: emotion,
+        raw_model_response_hash: rawModelResponseHash,
+        quality_guard_result: qualityGuardResult,
+        fallback_used: genResult.fallbackUsed,
+        final_response_hash: finalResponseHash
+      };
+    }
 
     res.json({
       success: true,
       message_id: numericMessageId,
       reply: replyText,
       message: replyText,
-      emotion: companionMsg.emotion,
+      emotion: responseEmotion,
       confidence: emotionConfidence,
       engine_used: genResult.engineUsed,
       generation_mode: genResult.generationMode,
@@ -804,35 +910,21 @@ async function startServer() {
       knowledge_retrieved: genResult.knowledgeRetrieved,
       training_exemplar_used: false,
       model: genResult.modelUsed,
-      model_provider: modelProvider,
-      fallback_used: fallbackUsed,
-      safety_result: safetyResult,
-      response_hash: finalResponseHash,
+      model_provider: genResult.modelProvider,
+      fallback_used: genResult.fallbackUsed,
+      safety_result: crisisCheck.isCrisis ? `CRISIS_${crisisCheck.level}` : 'SAFE',
+      ...(incognito ? {} : { response_hash: (telemetry?.final_response_hash as string) }),
       emotional_state: emotionalState,
       rag_mode: routing.retrieveKnowledge ? 'KNOWLEDGE_RAG' : 'GENERATIVE_DIRECT',
       retrieved_count: knowledgeSnippets.length,
       retrieved_topics: [emotionalState.topic],
-      rag_document_ids: ragDocumentIds,
+      rag_document_ids: knowledgeSnippets.map(k => k.id || k.topic),
       offline_capable: true,
-      telemetry: {
-        request_id: requestId,
-        conversation_id: conversationId,
-        user_message_hash: userMessageHash,
-        final_prompt_hash: finalPromptHash,
-        model_provider: modelProvider,
-        model_name: modelName,
-        rag_document_ids: ragDocumentIds,
-        safety_result: safetyResult,
-        emotion_result: emotionResult,
-        raw_model_response_hash: rawModelResponseHash,
-        quality_guard_result: qualityGuardResult,
-        fallback_used: fallbackUsed,
-        final_response_hash: finalResponseHash
-      }
+      ...(incognito ? { incognito: true } : { telemetry })
     });
   };
 
-  app.post(['/api/chat', '/api/chat/send', '/chat/send', '/chat'], optionalAuth, rateLimiter(1000, 60000, 'chat_send'), handleChat);
+  app.post(['/api/chat', '/api/chat/send', '/chat/send', '/chat'], optionalAuth, rateLimiter(30, 60000, 'chat_send'), handleChat);
 
   // RAG and Neon Database Diagnostics & Verification endpoint
   app.get(['/api/rag/verify', '/rag/verify', '/api/rag/status'], async (req, res) => {
@@ -1064,7 +1156,7 @@ async function startServer() {
       session_id: session.id,
       session,
       xp_earned: xpEarned,
-      total_xp: stats.total_xp,
+      total_xp: stats.totalXp,
       stats
     });
   });
@@ -1268,7 +1360,6 @@ async function startServer() {
       ai_memory_enabled: settings.ai_memory_enabled,
       voice_enabled: settings.voice_enabled,
       ai_tone: settings.ai_tone,
-      theme: settings.theme,
       language: settings.language,
       settings
     });

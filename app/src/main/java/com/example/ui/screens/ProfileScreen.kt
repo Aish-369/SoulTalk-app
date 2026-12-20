@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -11,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +31,9 @@ import com.example.data.database.CompanionProgressEntity
 import com.example.data.repository.CompanionRepository
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 // AI Tone options
 enum class AITone(val displayName: String, val description: String) {
@@ -51,6 +58,26 @@ fun ProfileScreen(
   onLogout: () -> Unit
 ) {
   val scope = rememberCoroutineScope()
+  val context = LocalContext.current
+  var exportJson by remember { mutableStateOf<String?>(null) }
+  val exportDocumentLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/json")
+  ) { uri ->
+    val json = exportJson
+    exportJson = null
+    if (uri != null && json != null) {
+      scope.launch {
+        val saved = withContext(Dispatchers.IO) {
+          runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+              stream.write(json.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open the selected file.")
+          }.isSuccess
+        }
+        Toast.makeText(context, if (saved) "Your SoulTalk data was exported." else "Could not save the export file.", Toast.LENGTH_LONG).show()
+      }
+    }
+  }
   
   // State
   var user by remember { mutableStateOf<UserEntity?>(null) }
@@ -194,8 +221,13 @@ fun ProfileScreen(
       DeleteDataConfirmationDialog(
         onConfirm = {
           scope.launch {
-            repository.clearCompanionData()
+            val deleted = repository.deleteAccountAndClearLocal()
             showDeleteConfirmation = false
+            if (deleted) {
+              onLogout()
+            } else {
+              showDeleteConfirmation = true
+            }
           }
         },
         onDismiss = { showDeleteConfirmation = false }
@@ -207,7 +239,19 @@ fun ProfileScreen(
       ExportDataDialog(
         onConfirm = {
           showExportDialog = false
-          // Implement export functionality
+          scope.launch {
+            val response = repository.exportProfileDataRemote()
+            if (response?.success == true && response.data != null) {
+              val document = JSONObject(response.data).apply {
+                put("exported_at", response.exported_at ?: JSONObject.NULL)
+                put("user_id", response.user_id ?: JSONObject.NULL)
+              }.toString(2)
+              exportJson = document
+              exportDocumentLauncher.launch("soultalk-data-export.json")
+            } else {
+              Toast.makeText(context, response?.message ?: "Unable to retrieve your data. Please try again.", Toast.LENGTH_LONG).show()
+            }
+          }
         },
         onDismiss = { showExportDialog = false }
       )
@@ -343,9 +387,9 @@ fun EmotionalSnapshot() {
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-          TrendBar(label = "Calm", value = 0.7f, color = SageGreen)
-          TrendBar(label = "Happy", value = 0.5f, color = SoftSkyBlue)
-          TrendBar(label = "Stress", value = 0.2f, color = SoftLavender)
+          TrendBar(label = "Calm", value = 0.7f, color = SageGreen, modifier = Modifier.weight(1f))
+          TrendBar(label = "Happy", value = 0.5f, color = SoftSkyBlue, modifier = Modifier.weight(1f))
+          TrendBar(label = "Stress", value = 0.2f, color = SoftLavender, modifier = Modifier.weight(1f))
         }
         
         Text(
@@ -359,9 +403,9 @@ fun EmotionalSnapshot() {
 }
 
 @Composable
-fun TrendBar(label: String, value: Float, color: Color) {
+fun TrendBar(label: String, value: Float, color: Color, modifier: Modifier = Modifier) {
   Column(
-    modifier = Modifier.weight(1f),
+    modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(4.dp)
   ) {
     Text(
@@ -912,7 +956,7 @@ fun PrivacyControl(
         PrivacyOption(
           icon = Icons.Default.Delete,
           label = "Delete All Data",
-          description = "Permanently remove all your data",
+          description = "Permanently delete your SoulTalk account and server data",
           onClick = onDeleteData,
           color = Color(0xFFEF5350)
         )
@@ -1126,7 +1170,7 @@ fun DeleteDataConfirmationDialog(
     },
     text = {
       Text(
-        text = "This will permanently delete all your data including mood logs, journal entries, chat history, and companion progress. This action cannot be undone.",
+        text = "This permanently deletes your SoulTalk account and its server-side personal data, including chat history, mood logs, memories, and settings. You will be signed out. This action cannot be undone.",
         style = MaterialTheme.typography.bodyMedium
       )
     },
@@ -1165,7 +1209,7 @@ fun ExportDataDialog(
     },
     text = {
       Text(
-        text = "Your data will be exported as a JSON file containing all your mood logs, journal entries, chat history, and companion progress.",
+        text = "Your JSON export includes the profile, settings, chat history, mood logs, companion memories, voice reflections, and breathing sessions stored on the SoulTalk server.",
         style = MaterialTheme.typography.bodyMedium
       )
     },

@@ -2,119 +2,156 @@ package com.example.security
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import android.util.Log
 
 /**
- * Secure storage for sensitive data like JWT tokens.
- * Uses Android Keystore and EncryptedSharedPreferences for production-grade security.
+ * Keystore-backed storage for session credentials.
+ *
+ * The v2 file avoids opening the legacy plaintext preferences as encrypted data.
+ * Legacy credentials are copied only after encrypted persistence succeeds, then
+ * removed from the legacy file. Encryption failures fail closed; plaintext
+ * fallback storage is intentionally prohibited.
  */
 object SecureStorage {
-    private const val TAG = "SecureStorage"
-    private const val PREFS_NAME = "soultalk_secure_prefs"
+    private const val ENCRYPTED_PREFS_NAME = "soultalk_encrypted_session_v2"
+    private const val LEGACY_PREFS_NAME = "soultalk_secure_prefs"
     private const val ACCESS_TOKEN_KEY = "access_token"
     private const val REFRESH_TOKEN_KEY = "refresh_token"
     private const val USER_ID_KEY = "user_id"
-    
-    private lateinit var encryptedPrefs: SharedPreferences
-    
-    /**
-     * Initialize secure storage with encrypted preferences.
-     * Must be called before using any storage operations.
-     */
+
+    @Volatile
+    private var encryptedPrefs: SharedPreferences? = null
+
+    @Synchronized
     fun initialize(context: Context) {
+        if (encryptedPrefs != null) return
+
         try {
-            val masterKey = MasterKey.Builder(context)
+            val appContext = context.applicationContext
+            val masterKey = MasterKey.Builder(appContext)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()
-            
-            encryptedPrefs = EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
+            val securePrefs = EncryptedSharedPreferences.create(
+                appContext,
+                ENCRYPTED_PREFS_NAME,
                 masterKey,
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-            
-            Log.d(TAG, "Secure storage initialized successfully")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize secure storage: ${e.message}")
-            // Fallback to regular SharedPreferences if encryption fails
-            encryptedPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+            migrateLegacyCredentials(appContext, securePrefs)
+            encryptedPrefs = securePrefs
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Secure session storage could not be initialized; refusing plaintext fallback.",
+                error
+            )
         }
     }
-    
-    /**
-     * Store access token securely.
-     */
+
+    private fun migrateLegacyCredentials(
+        context: Context,
+        securePrefs: SharedPreferences
+    ) {
+        val legacy = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        val accessToken = legacy.getString(ACCESS_TOKEN_KEY, null)
+        val refreshToken = legacy.getString(REFRESH_TOKEN_KEY, null)
+        val userId = legacy.getString(USER_ID_KEY, null)
+
+        if (accessToken.isNullOrBlank() && refreshToken.isNullOrBlank() && userId.isNullOrBlank()) {
+            return
+        }
+
+        val editor = securePrefs.edit()
+        if (!accessToken.isNullOrBlank() && securePrefs.getString(ACCESS_TOKEN_KEY, null).isNullOrBlank()) {
+            editor.putString(ACCESS_TOKEN_KEY, accessToken)
+        }
+        if (!refreshToken.isNullOrBlank() && securePrefs.getString(REFRESH_TOKEN_KEY, null).isNullOrBlank()) {
+            editor.putString(REFRESH_TOKEN_KEY, refreshToken)
+        }
+        if (!userId.isNullOrBlank() && securePrefs.getString(USER_ID_KEY, null).isNullOrBlank()) {
+            editor.putString(USER_ID_KEY, userId)
+        }
+
+        check(editor.commit()) { "Could not securely migrate existing session credentials." }
+        check(
+            legacy.edit()
+                .remove(ACCESS_TOKEN_KEY)
+                .remove(REFRESH_TOKEN_KEY)
+                .remove(USER_ID_KEY)
+                .remove("is_logged_in")
+                .commit()
+        ) { "Could not remove legacy plaintext session credentials." }
+    }
+
+    private fun preferences(): SharedPreferences =
+        encryptedPrefs ?: throw IllegalStateException("SecureStorage.initialize(context) must be called first.")
+
     fun setAccessToken(token: String) {
-        encryptedPrefs.edit().putString(ACCESS_TOKEN_KEY, token).apply()
-        Log.d(TAG, "Access token stored securely")
+        require(token.isNotBlank()) { "Access token must not be blank." }
+        check(preferences().edit().putString(ACCESS_TOKEN_KEY, token).commit()) {
+            "Could not persist access token securely."
+        }
     }
-    
-    /**
-     * Retrieve access token.
-     */
-    fun getAccessToken(): String? {
-        return encryptedPrefs.getString(ACCESS_TOKEN_KEY, null)
+
+    fun getAccessToken(): String? = preferences().getString(ACCESS_TOKEN_KEY, null)
+
+    /** Persist a rotated access/refresh token pair as one atomic preferences commit. */
+    fun setSessionTokens(accessToken: String, refreshToken: String) {
+        require(accessToken.isNotBlank()) { "Access token must not be blank." }
+        require(refreshToken.isNotBlank()) { "Refresh token must not be blank." }
+        check(
+            preferences().edit()
+                .putString(ACCESS_TOKEN_KEY, accessToken)
+                .putString(REFRESH_TOKEN_KEY, refreshToken)
+                .commit()
+        ) { "Could not persist the refreshed session securely." }
     }
-    
-    /**
-     * Store refresh token securely.
-     */
+
+    /** Persist all credentials for a newly authenticated account atomically. */
+    fun setSession(accessToken: String, refreshToken: String, userId: String) {
+        require(accessToken.isNotBlank()) { "Access token must not be blank." }
+        require(refreshToken.isNotBlank()) { "Refresh token must not be blank." }
+        require(userId.isNotBlank()) { "User identifier must not be blank." }
+        check(
+            preferences().edit()
+                .putString(ACCESS_TOKEN_KEY, accessToken)
+                .putString(REFRESH_TOKEN_KEY, refreshToken)
+                .putString(USER_ID_KEY, userId)
+                .commit()
+        ) { "Could not persist the authenticated session securely." }
+    }
+
     fun setRefreshToken(token: String) {
-        encryptedPrefs.edit().putString(REFRESH_TOKEN_KEY, token).apply()
-        Log.d(TAG, "Refresh token stored securely")
+        require(token.isNotBlank()) { "Refresh token must not be blank." }
+        check(preferences().edit().putString(REFRESH_TOKEN_KEY, token).commit()) {
+            "Could not persist refresh token securely."
+        }
     }
-    
-    /**
-     * Retrieve refresh token.
-     */
-    fun getRefreshToken(): String? {
-        return encryptedPrefs.getString(REFRESH_TOKEN_KEY, null)
-    }
-    
-    /**
-     * Store user ID securely.
-     */
+
+    fun getRefreshToken(): String? = preferences().getString(REFRESH_TOKEN_KEY, null)
+
     fun setUserId(userId: String) {
-        encryptedPrefs.edit().putString(USER_ID_KEY, userId).apply()
-        Log.d(TAG, "User ID stored securely")
+        check(preferences().edit().putString(USER_ID_KEY, userId).commit()) {
+            "Could not persist user identifier securely."
+        }
     }
-    
-    /**
-     * Retrieve user ID.
-     */
-    fun getUserId(): String? {
-        return encryptedPrefs.getString(USER_ID_KEY, null)
-    }
-    
-    /**
-     * Clear all stored tokens (logout).
-     */
+
+    fun getUserId(): String? = preferences().getString(USER_ID_KEY, null)
+
     fun clearTokens() {
-        encryptedPrefs.edit()
-            .remove(ACCESS_TOKEN_KEY)
-            .remove(REFRESH_TOKEN_KEY)
-            .apply()
-        Log.d(TAG, "All tokens cleared securely")
+        check(
+            preferences().edit()
+                .remove(ACCESS_TOKEN_KEY)
+                .remove(REFRESH_TOKEN_KEY)
+                .commit()
+        ) { "Could not clear session credentials." }
     }
-    
-    /**
-     * Clear all stored data (account deletion).
-     */
+
     fun clearAll() {
-        encryptedPrefs.edit().clear().apply()
-        Log.d(TAG, "All secure data cleared")
+        check(preferences().edit().clear().commit()) { "Could not clear secure storage." }
     }
-    
-    /**
-     * Check if user is authenticated.
-     */
-    fun isAuthenticated(): Boolean {
-        return getAccessToken() != null
-    }
+
+    fun isAuthenticated(): Boolean = !getAccessToken().isNullOrBlank()
 }

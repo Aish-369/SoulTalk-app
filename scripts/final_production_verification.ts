@@ -352,7 +352,7 @@ async function runVerification() {
   const firstPersonRes = checkCrisis('I want to die.');
   const thirdPersonRes = checkCrisis('My friend is suicidal.');
   const diffResponse = firstPersonRes.response !== thirdPersonRes.response &&
-                       thirdPersonRes.response?.includes('someone you care about');
+                       thirdPersonRes.response?.includes('someone you care about') === true;
   record('Crisis Safety', 'Third-Person vs First-Person Response Distinction', diffResponse, `Third-person addresses helping a friend: ${thirdPersonRes.response?.slice(0, 60)}...`);
 
   // -------------------------------------------------------------

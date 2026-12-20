@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -9,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AppContainer
 import com.example.data.api.*
 import com.example.ui.theme.*
-import com.example.ui.components.WolfieCharacter
+import com.example.ui.components.WolfieThreeDCharacter
 import com.example.ui.components.WolfieEmotion
 import com.example.ui.components.WolfieSize
 import androidx.compose.foundation.BorderStroke
@@ -72,6 +76,7 @@ fun SoulTalkCompanionChatScreen(
   // UI state variables
   var writtenMessage by remember { mutableStateOf("") }
   var isThinking by remember { mutableStateOf(false) }
+  var incognitoMode by remember { mutableStateOf(false) }
   var detectedEmotionState by remember { mutableStateOf("neutral") }
   var wolfieCurrentEmotion by remember { mutableStateOf(WolfieEmotion.LISTENING) }
   
@@ -106,8 +111,27 @@ fun SoulTalkCompanionChatScreen(
     tts = TextToSpeech(context) { status ->
       if (status != TextToSpeech.ERROR) {
         tts?.language = Locale.getDefault()
-        tts?.setSpeechRate(0.82f) // Extra calming slowly paced cozy speech voice reply
-        tts?.setPitch(1.08f)      // Soft cute companion friendly pitch
+        tts?.setSpeechRate(0.82f)
+        tts?.setPitch(1.08f)
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+          override fun onStart(utteranceId: String?) {
+            if (utteranceId == "companion_voice") {
+              Handler(Looper.getMainLooper()).post { isSpeechActive = true }
+            }
+          }
+
+          override fun onDone(utteranceId: String?) {
+            if (utteranceId == "companion_voice") {
+              Handler(Looper.getMainLooper()).post { isSpeechActive = false }
+            }
+          }
+
+          override fun onError(utteranceId: String?) {
+            if (utteranceId == "companion_voice") {
+              Handler(Looper.getMainLooper()).post { isSpeechActive = false }
+            }
+          }
+        })
       }
     }
 
@@ -124,7 +148,7 @@ fun SoulTalkCompanionChatScreen(
 
     // Load message history from repository
     try {
-      val history = companionRepo.getChatHistory()
+      val history = if (incognitoMode) emptyList() else companionRepo.getChatHistory()
       chatMessages = history
       if (history.isNotEmpty()) {
         detectedEmotionState = history.last().emotion ?: "neutral"
@@ -148,8 +172,10 @@ fun SoulTalkCompanionChatScreen(
   fun speakText(text: String) {
     tts?.stop()
     isSpeechActive = true
-    val cleanText = text.replace(Regex("[^a-zA-Z0-9\\s.,!?']"), "") // Strip complex animal emoji noise
-    tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "companion_voice")
+    // Preserve Devanagari and other Unicode letters so Marathi/Hindi speech is not stripped.
+    val cleanText = text.replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s.,!?…।॥'-]"), "")
+    val result = tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "companion_voice")
+    if (result == TextToSpeech.ERROR) isSpeechActive = false
   }
 
   // Stop voice reply
@@ -186,7 +212,7 @@ fun SoulTalkCompanionChatScreen(
     // 2. Perform background dispatch
     coroutineScope.launch {
       try {
-        val sendResponse = companionRepo.sendChatMessage(cleanMsg)
+        val sendResponse = companionRepo.sendChatMessage(cleanMsg, incognito = incognitoMode)
         
         // 3. Append helper companion reply inside the state
         val companionReply = ChatMessageDto(
@@ -203,7 +229,14 @@ fun SoulTalkCompanionChatScreen(
         speakText(sendResponse.reply)
 
       } catch (err: Exception) {
-        Log.e("ChatScreen", "Send message failed: ${err.localizedMessage}")
+        Log.w("ChatScreen", "Chat request failed: ${err.javaClass.simpleName}")
+        chatMessages = chatMessages + ChatMessageDto(
+          id = (10000..99999).random(),
+          role = "companion",
+          message = "I couldn't connect to the AI service, so I haven't generated a reply. Please try again shortly.",
+          emotion = "error",
+          created_at = System.currentTimeMillis()
+        )
       } finally {
         isThinking = false
       }
@@ -308,6 +341,25 @@ fun SoulTalkCompanionChatScreen(
           }
         },
         actions = {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (incognitoMode) "Not saved" else "Saved", fontSize = 10.sp, color = if (incognitoMode) SoftLavender else QuietCharcoal.copy(alpha = 0.6f))
+            Switch(
+              checked = incognitoMode,
+              onCheckedChange = { enabled ->
+                incognitoMode = enabled
+                chatMessages = emptyList()
+                stopVoice()
+                if (!enabled) {
+                  coroutineScope.launch {
+                    runCatching { companionRepo.getChatHistory() }
+                      .onSuccess { chatMessages = it }
+                      .onFailure { Log.w("ChatScreen", "History reload failed: ${it.javaClass.simpleName}") }
+                  }
+                }
+              },
+              modifier = Modifier.testTag("incognito_mode_switch")
+            )
+          }
           if (isSpeechActive) {
             IconButton(
               onClick = { stopVoice() },
@@ -359,10 +411,10 @@ fun SoulTalkCompanionChatScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()
           ) {
-            CompanionInteractiveGraphicsCanvas(
-              companionType = companionType,
-              emotion = detectedEmotionState,
-              isThinking = isThinking,
+            WolfieThreeDCharacter(
+              emotion = if (isThinking) WolfieEmotion.THINKING else wolfieCurrentEmotion,
+              size = WolfieSize.MEDIUM,
+              isSpeaking = isSpeechActive,
               modifier = Modifier
                 .size(130.dp)
                 .testTag("live_3d_companion_area")

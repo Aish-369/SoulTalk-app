@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -476,13 +478,23 @@ fun SoulTalkFirstMoodCheckInScreen(onCheckInCompleted: () -> Unit) {
           isSyncingMoodToServer = true
 
           coroutineScope.launch {
-            val apiResponse = companionRepo.logMood(selectedMood!!.moodKey, journalNotes)
-            computedWeatherResult = apiResponse.weather
-            isSyncingMoodToServer = false
-            isShowingResultOverlay = true
+            try {
+              val apiResponse = companionRepo.logMood(selectedMood!!.moodKey, journalNotes)
+              if (!apiResponse.success) {
+                Toast.makeText(context, "Your check-in could not be saved. Please try again.", Toast.LENGTH_LONG).show()
+                return@launch
+              }
 
-            delay(3500)
-            onCheckInCompleted()
+              computedWeatherResult = apiResponse.weather
+              isShowingResultOverlay = true
+              delay(3500)
+              onCheckInCompleted()
+            } catch (error: Exception) {
+              // Do not log the user's private journal notes or exception payload.
+              Toast.makeText(context, "SoulTalk couldn't reach the server. Your check-in was not saved.", Toast.LENGTH_LONG).show()
+            } finally {
+              isSyncingMoodToServer = false
+            }
           }
         },
         enabled = selectedMood != null && !isSyncingMoodToServer,

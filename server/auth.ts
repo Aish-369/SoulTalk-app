@@ -5,33 +5,50 @@ import path from 'path';
 import os from 'os';
 import { dbService, DbUser } from './db';
 
-// Retrieve or generate JWT secret with inter-process container consistency
+// Production instances must share an explicitly configured signing secret.
+// A per-process fallback would invalidate sessions after restarts and break multi-instance auth.
 let cachedSecret: string | null = null;
 export function getJwtSecret(): string {
   if (cachedSecret) return cachedSecret;
 
-  const envSecret = process.env.JWT_SECRET || process.env.SECRET_KEY;
-  if (envSecret && envSecret.trim().length >= 16) {
-    cachedSecret = envSecret.trim();
+  const envSecret = (process.env.JWT_SECRET || process.env.SECRET_KEY || '').trim();
+  if (envSecret) {
+    if (envSecret.length < 32) {
+      throw new Error('JWT_SECRET must contain at least 32 characters.');
+    }
+    cachedSecret = envSecret;
     return cachedSecret;
   }
 
-  // Check shared file in container tmp directory for multi-process consistency
+  if (
+    process.env.NODE_ENV === 'production' ||
+    process.env.ENVIRONMENT === 'production' ||
+    Boolean(process.env.K_SERVICE) ||
+    Boolean(process.env.VERCEL)
+  ) {
+    throw new Error('JWT_SECRET must be configured before starting SoulTalk in production.');
+  }
+
+  // Local development only: atomically create a shared fallback for concurrent workers.
   const tmpSecretFile = path.join(os.tmpdir(), '.soultalk_jwt_secret');
   try {
-    if (fs.existsSync(tmpSecretFile)) {
-      const existing = fs.readFileSync(tmpSecretFile, 'utf8').trim();
-      if (existing.length >= 32) {
-        cachedSecret = existing;
-        return cachedSecret;
-      }
+    const fd = fs.openSync(tmpSecretFile, 'wx', 0o600);
+    try {
+      cachedSecret = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(fd, cachedSecret, 'utf8');
+    } finally {
+      fs.closeSync(fd);
     }
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(tmpSecretFile, generated, { mode: 0o600 });
-    cachedSecret = generated;
     return cachedSecret;
-  } catch (err) {
-    cachedSecret = crypto.randomBytes(32).toString('hex');
+  } catch (error: any) {
+    if (error?.code !== 'EEXIST') {
+      throw new Error('Unable to initialize the local JWT signing secret.');
+    }
+    const existing = fs.readFileSync(tmpSecretFile, 'utf8').trim();
+    if (existing.length < 32) {
+      throw new Error('The existing local JWT signing secret is invalid.');
+    }
+    cachedSecret = existing;
     return cachedSecret;
   }
 }
@@ -149,13 +166,15 @@ export function generateJwtToken(user: { id: string; email: string; is_guest?: n
 
 export function verifyJwtToken(token: string): TokenPayload | null {
   try {
-    if (!token || typeof token !== 'string') return null;
+    if (!token || typeof token !== 'string' || token.length > 8192) return null;
     const parts = token.split('.');
-    if (parts.length !== 3) return null;
+    if (parts.length !== 3 || parts.some((part) => !part)) return null;
 
     const [encodedHeader, encodedPayload, signature] = parts;
-    const signatureInput = `${encodedHeader}.${encodedPayload}`;
+    const header = JSON.parse(base64UrlDecode(encodedHeader));
+    if (!header || header.alg !== 'HS256' || header.typ !== 'JWT') return null;
 
+    const signatureInput = `${encodedHeader}.${encodedPayload}`;
     const expectedSignature = crypto
       .createHmac('sha256', getJwtSecret())
       .update(signatureInput)
@@ -163,19 +182,33 @@ export function verifyJwtToken(token: string): TokenPayload | null {
       .replace(/=/g, '')
       .replace(/\+/g, '-')
       .replace(/\//g, '_');
-
-    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
+    const supplied = Buffer.from(signature);
+    const expected = Buffer.from(expectedSignature);
+    if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
       return null;
     }
 
     const payload: TokenPayload = JSON.parse(base64UrlDecode(encodedPayload));
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) {
-      return null; // Expired token
+    if (
+      !payload ||
+      typeof payload.userId !== 'string' ||
+      payload.userId.length === 0 ||
+      typeof payload.email !== 'string' ||
+      typeof payload.isGuest !== 'boolean' ||
+      (payload.tokenType !== 'access' && payload.tokenType !== 'refresh') ||
+      !Number.isSafeInteger(payload.iat) ||
+      !Number.isSafeInteger(payload.exp) ||
+      payload.iat > now + 60 ||
+      payload.exp <= now ||
+      payload.exp <= payload.iat ||
+      (payload.tokenType === 'refresh' && (typeof payload.tokenId !== 'string' || payload.tokenId.length === 0))
+    ) {
+      return null;
     }
 
     return payload;
-  } catch (err) {
+  } catch {
     return null;
   }
 }
@@ -233,23 +266,48 @@ export async function requireAuth(req: AuthenticatedRequest, res: express.Respon
 
 export async function optionalAuth(req: AuthenticatedRequest, res: express.Response, next: express.NextFunction) {
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.substring(7).trim();
-    const payload = verifyJwtToken(token);
-    if (payload && payload.userId && payload.tokenType !== 'refresh') {
-      try {
-        const user = await dbService.getUserById(payload.userId);
-        if (user) {
-          req.user = user;
-          req.tokenPayload = payload;
-          return next();
-        }
-      } catch (err) {
-        // Fall through to guest
-      }
-    }
+  if (!authHeader) {
+    // Truly anonymous requests may use the guest flow.
+    return next();
   }
 
-  // If no auth token or invalid, proceed as guest
-  next();
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({
+      success: false,
+      error: 'Authorization header must contain a Bearer access token.',
+      code: 'TOKEN_INVALID'
+    });
+  }
+
+  const token = authHeader.substring(7).trim();
+  const payload = verifyJwtToken(token);
+  if (!payload || !payload.userId || payload.tokenType !== 'access') {
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid or expired access token. Please sign in again.',
+      code: 'TOKEN_INVALID'
+    });
+  }
+
+  try {
+    const user = await dbService.getUserById(payload.userId);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        error: 'User account was not found. Please sign in again.',
+        code: 'USER_NOT_FOUND'
+      });
+    }
+
+    req.user = user;
+    req.tokenPayload = payload;
+    return next();
+  } catch (error: any) {
+    console.error('[Auth] Optional authentication lookup failed:', error?.message || error);
+    return res.status(503).json({
+      success: false,
+      error: 'Authentication service is temporarily unavailable. Please retry.',
+      code: 'AUTH_SERVICE_UNAVAILABLE'
+    });
+  }
 }
