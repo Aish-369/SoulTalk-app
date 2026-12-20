@@ -70,7 +70,16 @@ fun SettingsScreen(
     repository.initializeUserPreferences()
     launch { repository.userFlow.collect { user = it } }
     launch { repository.progressFlow.collect { progress = it } }
-    repository.getUserPreferencesFlow().collect { preferences = it }
+    repository.getUserPreferencesFlow().collect { saved ->
+      preferences = saved
+      if (saved != null) {
+        val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+          ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (permissionGranted || !saved.notifications_enabled) {
+          WellnessReminderScheduler.sync(context, saved.notifications_enabled, saved.mood_reminders, saved.journal_reminders)
+        }
+      }
+    }
   }
 
   Scaffold(
