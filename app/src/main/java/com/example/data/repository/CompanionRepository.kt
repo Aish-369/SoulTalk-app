@@ -61,9 +61,9 @@ class CompanionRepository(
 
       // 3. Send initialization to FastAPI
       try {
-        val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+        val accessToken = SecureStorage.getAccessToken().orEmpty()
         val response = apiService.selectCompanion(
-          authHeader = "Bearer $accessToken",
+          authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
           request = CompanionSelectionRequest(
             companion_type = "wolfie",
             companion_name = companionName
@@ -107,9 +107,9 @@ class CompanionRepository(
 
       // 3. Fire real POST task to FastAPI
       try {
-        val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+        val accessToken = SecureStorage.getAccessToken().orEmpty()
         val response = apiService.selectCompanion(
-          authHeader = "Bearer $accessToken",
+          authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
           request = CompanionSelectionRequest(
             companion_type = type,
             companion_name = name
@@ -131,9 +131,9 @@ class CompanionRepository(
    * Log the mood and notes to FastAPI and return results with rich resilient local fallback
    */
   suspend fun logMood(mood: String, notes: String?): MoodLogResponse = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.logMood("Bearer $accessToken", MoodLogRequest(mood, notes))
+      apiService.logMood(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "", MoodLogRequest(mood, notes))
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI mood log POST failed or server offline: ${e.localizedMessage}")
       // Resilient local estimation based on mood
@@ -204,9 +204,9 @@ class CompanionRepository(
   }
 
   suspend fun getChatHistory(): List<ChatMessageDto> = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.getChatHistory("Bearer $accessToken")
+      apiService.getChatHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI fetch history failed: ${e.localizedMessage}")
       // Return beautiful default startup onboarding welcome messages list
@@ -224,9 +224,9 @@ class CompanionRepository(
   }
 
   suspend fun getChatContext(): ChatContextResponse = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.getChatContext("Bearer $accessToken")
+      apiService.getChatContext(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI fetch chat context failed: ${e.localizedMessage}")
       val companionName = sharedPrefs.getString("companion_name", "Mochi") ?: "Mochi"
@@ -250,11 +250,11 @@ class CompanionRepository(
   }
 
   suspend fun startVoiceSession(voicePersonality: String): VoiceStartResponse = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     val companionName = sharedPrefs.getString("companion_name", "Mochi") ?: "Mochi"
     val companionType = sharedPrefs.getString("companion_type", "mochi_cat") ?: "mochi_cat"
     try {
-      apiService.startVoiceSession("Bearer $accessToken", VoiceStartRequest(voicePersonality))
+      apiService.startVoiceSession(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "", VoiceStartRequest(voicePersonality))
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI start voice session failed: ${e.localizedMessage}")
       val greeting = when (voicePersonality) {
@@ -279,10 +279,10 @@ class CompanionRepository(
     energy: Double = 1.0,
     duration: Int = 0
   ): VoiceProcessResponse = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
       apiService.processVoiceInput(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         VoiceProcessRequest(transcript, tone, speed, energy, duration)
       )
     } catch (e: Exception) {
@@ -320,11 +320,11 @@ class CompanionRepository(
     detectedEmotion: String,
     voicePersonality: String
   ): VoiceResponseResponse = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     val companionName = sharedPrefs.getString("companion_name", "Mochi") ?: "Mochi"
     try {
       apiService.generateVoiceResponse(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         VoiceResponseRequest(transcript, detectedEmotion, voicePersonality)
       )
     } catch (e: Exception) {
@@ -363,9 +363,9 @@ class CompanionRepository(
   }
 
   suspend fun getVoiceHistory(): List<VoiceConversationDto> = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.getVoiceHistory("Bearer $accessToken")
+      apiService.getVoiceHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI get voice history failed: ${e.localizedMessage}")
       emptyList()
@@ -373,9 +373,9 @@ class CompanionRepository(
   }
 
   suspend fun getMoodHistory(): List<MoodLogDto> = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.getMoodHistory("Bearer $accessToken")
+      apiService.getMoodHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI get mood history failed: ${e.localizedMessage}")
       val now = System.currentTimeMillis()
@@ -392,9 +392,9 @@ class CompanionRepository(
   }
 
   suspend fun getMoodCalendar(): List<MoodLogDto> = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.getMoodCalendar("Bearer $accessToken")
+      apiService.getMoodCalendar(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI get mood calendar failed: ${e.localizedMessage}")
       getMoodHistory()
@@ -402,9 +402,9 @@ class CompanionRepository(
   }
 
   suspend fun getWeatherHistory(): List<EmotionalWeatherDto> = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.getWeatherHistory("Bearer $accessToken")
+      apiService.getWeatherHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI get weather history failed: ${e.localizedMessage}")
       val now = System.currentTimeMillis()
@@ -421,9 +421,9 @@ class CompanionRepository(
   }
 
   suspend fun getAIInsights(): AIInsightsResponse = withContext(Dispatchers.IO) {
-    val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
     try {
-      apiService.getAIInsights("Bearer $accessToken")
+      apiService.getAIInsights(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "FastAPI get AI insights failed: ${e.localizedMessage}")
       AIInsightsResponse(
@@ -517,9 +517,9 @@ class CompanionRepository(
    */
   suspend fun startBreathingSessionRemote(sessionType: String, durationSecons: Int): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       val response = apiService.startBreathingSession(
-        authHeader = "Bearer $accessToken",
+        authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         request = BreathingStartRequest(session_type = sessionType, duration = durationSecons)
       )
       response.success
@@ -539,9 +539,9 @@ class CompanionRepository(
     xpEarned: Int
   ): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       val response = apiService.completeBreathingSession(
-        authHeader = "Bearer $accessToken",
+        authHeader = accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         request = BreathingCompleteRequest(
           session_type = sessionType,
           duration = durationSecons,
@@ -580,9 +580,9 @@ class CompanionRepository(
 
     // Sync with backend
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.createCompanionMemory(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         CompanionMemoryRequest(title, description, icon, category)
       )
     } catch (e: Exception) {
@@ -784,8 +784,8 @@ class CompanionRepository(
 
   suspend fun getCompanionStatusRemote(): CompanionStatusResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.getCompanionStatus("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getCompanionStatus(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote companion status fetch failed: ${e.localizedMessage}")
       null
@@ -794,8 +794,8 @@ class CompanionRepository(
 
   suspend fun syncCompanionMemoriesRemote(): List<CompanionMemoryDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.getCompanionMemories("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getCompanionMemories(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote memories fetch failed: ${e.localizedMessage}")
       null
@@ -804,8 +804,8 @@ class CompanionRepository(
 
   suspend fun syncCompanionAchievementsRemote(): List<AchievementDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.getCompanionAchievements("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getCompanionAchievements(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote achievements fetch failed: ${e.localizedMessage}")
       null
@@ -842,8 +842,8 @@ class CompanionRepository(
 
   suspend fun getTimelineRemote(): List<TimelineEventDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.getTimeline("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getTimeline(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote timeline fetch failed: ${e.localizedMessage}")
       null
@@ -852,9 +852,9 @@ class CompanionRepository(
 
   suspend fun generateTimelineRemote(sources: List<String> = listOf("mood", "journal", "chat", "voice", "breathing")): List<TimelineEventDto>? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       val response = apiService.generateTimeline(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         TimelineGenerateRequest(sources)
       )
       if (response.success) {
@@ -870,8 +870,8 @@ class CompanionRepository(
 
   suspend fun getGrowthSummaryRemote(): String? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      val response = apiService.getGrowthSummary("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      val response = apiService.getGrowthSummary(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
       response.summary
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote growth summary fetch failed: ${e.localizedMessage}")
@@ -905,9 +905,9 @@ class CompanionRepository(
     companionDao.updateAITone(userId, aiTone)
     // Sync with backend
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.updateProfile(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         ProfileUpdateRequest(ai_tone = aiTone)
       )
     } catch (e: Exception) {
@@ -919,9 +919,9 @@ class CompanionRepository(
     companionDao.updateLanguage(userId, language)
     // Sync with backend
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.updateProfile(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         ProfileUpdateRequest(language = language)
       )
     } catch (e: Exception) {
@@ -933,9 +933,9 @@ class CompanionRepository(
     companionDao.updateAiMemoryEnabled(userId, enabled)
     // Sync with backend
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
       apiService.updateProfile(
-        "Bearer $accessToken",
+        accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "",
         ProfileUpdateRequest(ai_memory_enabled = enabled)
       )
     } catch (e: Exception) {
@@ -945,8 +945,8 @@ class CompanionRepository(
 
   suspend fun getProfileRemote(): ProfileResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.getProfile("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getProfile(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile fetch failed: ${e.localizedMessage}")
       null
@@ -955,8 +955,8 @@ class CompanionRepository(
 
   suspend fun getProfileInsightsRemote(): ProfileInsightsResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.getProfileInsights("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getProfileInsights(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile insights fetch failed: ${e.localizedMessage}")
       null
@@ -965,8 +965,8 @@ class CompanionRepository(
 
   suspend fun resetProfileDataRemote(): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      val response = apiService.resetProfileData("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      val response = apiService.resetProfileData(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
       response.success
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile reset failed: ${e.localizedMessage}")
@@ -976,8 +976,8 @@ class CompanionRepository(
 
   suspend fun exportProfileDataRemote(): ProfileExportResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.exportProfileData("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.exportProfileData(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote profile export failed: ${e.localizedMessage}")
       null
@@ -988,8 +988,8 @@ class CompanionRepository(
 
   suspend fun getSettingsRemote(): SettingsResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.getSettings("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.getSettings(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote settings fetch failed: ${e.localizedMessage}")
       null
@@ -998,8 +998,8 @@ class CompanionRepository(
 
   suspend fun updateSettingsRemote(request: SettingsUpdateRequest): SettingsResponse? = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      apiService.updateSettings("Bearer $accessToken", request)
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      apiService.updateSettings(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "", request)
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote settings update failed: ${e.localizedMessage}")
       null
@@ -1008,8 +1008,8 @@ class CompanionRepository(
 
   suspend fun resetSettingsMemoryRemote(): Boolean = withContext(Dispatchers.IO) {
     try {
-      val accessToken = SecureStorage.getAccessToken() ?: "mock_token"
-      val response = apiService.resetSettingsMemory("Bearer $accessToken")
+      val accessToken = SecureStorage.getAccessToken().orEmpty()
+      val response = apiService.resetSettingsMemory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
       response.success
     } catch (e: Exception) {
       Log.w("CompanionRepository", "Remote settings memory reset failed: ${e.localizedMessage}")
