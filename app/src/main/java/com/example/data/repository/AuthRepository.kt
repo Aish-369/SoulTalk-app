@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.data.api.AuthApiService
+import com.example.data.api.AuthResponse
 import com.example.data.api.GoogleAuthRequest
 import com.example.data.api.LoginRequest
 import com.example.data.api.RegisterRequest
@@ -19,7 +20,6 @@ class AuthRepository(
 ) {
   private val sharedPrefs = context.getSharedPreferences("soultalk_secure_prefs", Context.MODE_PRIVATE)
 
-  // Token Store Getters / Setters
   var accessToken: String?
     get() = sharedPrefs.getString("access_token", null)
     private set(value) = sharedPrefs.edit().putString("access_token", value).apply()
@@ -33,203 +33,102 @@ class AuthRepository(
     private set(value) = sharedPrefs.edit().putBoolean("is_logged_in", value).apply()
 
   /**
-   * Helper to hash passwords locally so plain text is never stored in DB or SharedPreferences
+   * The API currently accepts a client-side SHA-256 credential digest and applies
+   * its own salted PBKDF2 hash before persistence. Never persist the raw password.
    */
   fun hashPassword(password: String): String {
-    return try {
-      val digest = MessageDigest.getInstance("SHA-256")
-      val hash = digest.digest(password.toByteArray(Charsets.UTF_8))
-      hash.joinToString("") { "%02x".format(it) }
-    } catch (e: Exception) {
-      password.hashCode().toString()
-    }
+    val digest = MessageDigest.getInstance("SHA-256")
+    return digest.digest(password.toByteArray(Charsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }
   }
 
-  /**
-   * Google sign-in auth action
-   */
+  private suspend fun persistAuthenticatedResponse(response: AuthResponse): Boolean {
+    if (!response.success || response.access_token.isBlank() || response.refresh_token.isBlank()) {
+      Log.w("AuthRepository", "Authentication rejected or returned incomplete session data.")
+      return false
+    }
+
+    val userDto = response.user
+    if (userDto == null) {
+      Log.e("AuthRepository", "Authentication response did not include a user profile.")
+      return false
+    }
+
+    val localUser = UserEntity(
+      id = 1,
+      name = userDto.name,
+      email = userDto.email,
+      language = userDto.language,
+      companion_type = userDto.companion_type,
+      companion_name = userDto.companion_name,
+      personality_type = userDto.personality_type,
+      created_at = userDto.created_at
+    )
+    companionDao.insertUser(localUser)
+
+    accessToken = response.access_token
+    refreshToken = response.refresh_token
+    isLoggedIn = true
+    return true
+  }
+
   suspend fun loginWithGoogle(idToken: String): Boolean = withContext(Dispatchers.IO) {
+    if (idToken.isBlank()) return@withContext false
     try {
       val currentUser = companionDao.getUserSync()
-      val response = try {
-        apiService.loginWithGoogle(
-          GoogleAuthRequest(
-            id_token = idToken,
-            companion_type = currentUser?.companion_type ?: "mochi_cat",
-            companion_name = currentUser?.companion_name ?: "Mochi"
-          )
+      val response = apiService.loginWithGoogle(
+        GoogleAuthRequest(
+          id_token = idToken,
+          companion_type = currentUser?.companion_type ?: "wolfie",
+          companion_name = currentUser?.companion_name ?: "Wolfie"
         )
-      } catch (e: Exception) {
-        Log.w("AuthRepository", "FastAPI offline. Simulating local google sign-in session.")
-        null
-      }
-
-      if (response != null && response.success) {
-        accessToken = response.access_token
-        refreshToken = response.refresh_token
-        response.user?.let { userDto ->
-          val localUser = UserEntity(
-            id = 1,
-            name = userDto.name,
-            email = userDto.email,
-            language = userDto.language,
-            companion_type = userDto.companion_type,
-            companion_name = userDto.companion_name,
-            personality_type = userDto.personality_type,
-            created_at = userDto.created_at
-          )
-          companionDao.insertUser(localUser)
-        }
-      } else {
-        // Safe robust simulated offline success fallback
-        val fallbackUser = UserEntity(
-          id = 1,
-          name = "Aishwarya Pawar",
-          email = "aishpawar369@gmail.com",
-          language = "en",
-          companion_type = currentUser?.companion_type ?: "mochi_cat",
-          companion_name = currentUser?.companion_name ?: "Mochi",
-          personality_type = currentUser?.personality_type ?: "Calm, Friendly, Comforting"
-        )
-        companionDao.insertUser(fallbackUser)
-        accessToken = "mock_google_jwt_access"
-        refreshToken = "mock_google_jwt_refresh"
-      }
-      isLoggedIn = true
-      true
+      )
+      persistAuthenticatedResponse(response)
     } catch (e: Exception) {
-      Log.e("AuthRepository", "Google Login total failure: ${e.localizedMessage}")
+      Log.e("AuthRepository", "Google sign-in failed; no local session was created.", e)
       false
     }
   }
 
-  /**
-   * Register email and password to backend and Room
-   */
   suspend fun registerWithPassword(
     name: String,
     email: String,
     password: String,
     language: String
   ): Boolean = withContext(Dispatchers.IO) {
+    if (name.isBlank() || email.isBlank() || password.length < 6) return@withContext false
     try {
       val currentUser = companionDao.getUserSync()
-      val companionType = currentUser?.companion_type ?: "mochi_cat"
-      val companionName = currentUser?.companion_name ?: "Mochi"
-      val personalityType = currentUser?.personality_type ?: "Calm, Friendly, Comforting"
-      val hashedPass = hashPassword(password)
-
-      val response = try {
-        apiService.register(
-          RegisterRequest(
-            name = name,
-            email = email,
-            secret_hash = hashedPass,
-            language = language,
-            companion_type = companionType,
-            companion_name = companionName,
-            personality_type = personalityType
-          )
-        )
-      } catch (e: Exception) {
-        Log.w("AuthRepository", "FastAPI offline. Performing resilient local signup registration.")
-        null
-      }
-
-      if (response != null && response.success) {
-        accessToken = response.access_token
-        refreshToken = response.refresh_token
-        response.user?.let { userDto ->
-          val localUser = UserEntity(
-            id = 1,
-            name = userDto.name,
-            email = userDto.email,
-            language = userDto.language,
-            companion_type = userDto.companion_type,
-            companion_name = userDto.companion_name,
-            personality_type = userDto.personality_type,
-            created_at = userDto.created_at
-          )
-          companionDao.insertUser(localUser)
-        }
-      } else {
-        // Robust fallback state
-        val localUser = UserEntity(
-          id = 1,
-          name = name,
-          email = email,
+      val response = apiService.register(
+        RegisterRequest(
+          name = name.trim(),
+          email = email.trim(),
+          secret_hash = hashPassword(password),
           language = language,
-          companion_type = companionType,
-          companion_name = companionName,
-          personality_type = personalityType
+          companion_type = currentUser?.companion_type ?: "wolfie",
+          companion_name = currentUser?.companion_name ?: "Wolfie",
+          personality_type = currentUser?.personality_type ?: "wise_supportive_emotionally_intelligent"
         )
-        companionDao.insertUser(localUser)
-        accessToken = "mock_custom_jwt_access"
-        refreshToken = "mock_custom_jwt_refresh"
-      }
-      isLoggedIn = true
-      true
+      )
+      persistAuthenticatedResponse(response)
     } catch (e: Exception) {
-      Log.e("AuthRepository", "Register Exception: ${e.localizedMessage}")
+      Log.e("AuthRepository", "Registration failed; no local account or session was fabricated.", e)
       false
     }
   }
 
-  /**
-   * Login with existing credentials
-   */
   suspend fun loginWithPassword(email: String, password: String): Boolean = withContext(Dispatchers.IO) {
+    if (email.isBlank() || password.isBlank()) return@withContext false
     try {
-      val hashedPass = hashPassword(password)
-      val response = try {
-        apiService.login(
-          LoginRequest(
-            email = email,
-            secret_hash = hashedPass
-          )
+      val response = apiService.login(
+        LoginRequest(
+          email = email.trim(),
+          secret_hash = hashPassword(password)
         )
-      } catch (e: Exception) {
-        Log.w("AuthRepository", "FastAPI offline. Performing secure offline fallback login state.")
-        null
-      }
-
-      if (response != null && response.success) {
-        accessToken = response.access_token
-        refreshToken = response.refresh_token
-        response.user?.let { userDto ->
-          val localUser = UserEntity(
-            id = 1,
-            name = userDto.name,
-            email = userDto.email,
-            language = userDto.language,
-            companion_type = userDto.companion_type,
-            companion_name = userDto.companion_name,
-            personality_type = userDto.personality_type,
-            created_at = userDto.created_at
-          )
-          companionDao.insertUser(localUser)
-        }
-      } else {
-        // Fallback checks locally
-        val currentUser = companionDao.getUserSync()
-        val finalName = if (currentUser != null && currentUser.name.isNotEmpty()) currentUser.name else "Soul Traveler"
-        val updatedUser = UserEntity(
-          id = 1,
-          name = finalName,
-          email = email,
-          language = currentUser?.language ?: "en",
-          companion_type = currentUser?.companion_type ?: "mochi_cat",
-          companion_name = currentUser?.companion_name ?: "Mochi",
-          personality_type = currentUser?.personality_type ?: "Calm, Friendly, Comforting"
-        )
-        companionDao.insertUser(updatedUser)
-        accessToken = "mock_login_jwt_access"
-        refreshToken = "mock_login_jwt_refresh"
-      }
-      isLoggedIn = true
-      true
+      )
+      persistAuthenticatedResponse(response)
     } catch (e: Exception) {
-      Log.e("AuthRepository", "Login exception: ${e.localizedMessage}")
+      Log.e("AuthRepository", "Sign-in failed; no local session was fabricated.", e)
       false
     }
   }
