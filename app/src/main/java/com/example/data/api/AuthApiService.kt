@@ -7,6 +7,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
+import retrofit2.Call
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
@@ -84,6 +85,10 @@ interface AuthApiService {
 
   @POST("auth/refresh")
   suspend fun refreshTokens(@Body request: RefreshRequest): RefreshResponse
+
+  // Synchronous variant used only by OkHttp's Authenticator, which runs off the UI thread.
+  @POST("auth/refresh")
+  fun refreshTokensCall(@Body request: RefreshRequest): Call<RefreshResponse>
 
   @POST("auth/logout")
   suspend fun logout(@Body request: RefreshRequest): LogoutResponse
