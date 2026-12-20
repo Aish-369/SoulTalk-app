@@ -73,6 +73,11 @@ class AnalyticsManager {
   public initSession() {
     this.messageCountInSession = 0;
 
+    // Remove legacy client-side analytics identifiers and buffered event payloads.
+    for (const key of ['soultalk_anon_user_id', 'soultalk_current_session_id', 'soultalk_local_analytics_buffer', 'soultalk_session_start_time', 'soultalk_session_msg_count']) {
+      localStorage.removeItem(key);
+    }
+
     // Check Install & First Open
     const installTime = localStorage.getItem(STORAGE_KEYS.INSTALL_TIME);
     if (!installTime) {
