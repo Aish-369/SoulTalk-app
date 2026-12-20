@@ -40,11 +40,7 @@ export class GeminiLLMProvider implements LLMProvider {
       };
     }
 
-    // Development logging for prompt verification (no secrets)
-    if (process.env.NODE_ENV !== 'production') {
-      console.log(`[GeminiLLMProvider] Sending prompt for user message: "${req.userMessage.slice(0, 80)}"`);
-      console.log(`[GeminiLLMProvider] System Prompt length: ${req.systemPrompt.length} chars | History turns: ${req.messages.length}`);
-    }
+    // Never log user messages or private conversation content.
 
     // Build conversation contents for generateContent
     const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];
