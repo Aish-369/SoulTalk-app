@@ -53,12 +53,12 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
   if (!isOpen) return null;
 
   const funnelSteps = [
-    { label: '1. App Install', count: metrics?.totalInstalls ?? 0, rate: '100%' },
-    { label: '2. First App Open', count: metrics?.firstAppOpens ?? 0, rate: `${Math.round(((metrics?.firstAppOpens || 124) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '3. Onboarding Done', count: metrics?.onboardingCompletions ?? 0, rate: `${Math.round(((metrics?.onboardingCompletions || 116) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '4. Account Created', count: metrics?.accountsCreated ?? 0, rate: `${Math.round(((metrics?.accountsCreated || 98) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '5. First Conversation', count: metrics?.firstConversations ?? 0, rate: `${Math.round(((metrics?.firstConversations || 94) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '6. First AI Response', count: metrics?.firstAiResponses ?? 0, rate: `${Math.round(((metrics?.firstAiResponses || 94) / (metrics?.totalInstalls || 128)) * 100)}%` }
+    { label: '1. App Install', count: metrics?.totalInstalls ?? 0, rate: metrics?.totalInstalls ? '100%' : 'N/A' },
+    { label: '2. First App Open', count: metrics?.firstAppOpens ?? 0, rate: metrics?.totalInstalls ? `${Math.round(((metrics.firstAppOpens ?? 0) / metrics.totalInstalls) * 100)}%` : 'N/A' },
+    { label: '3. Onboarding Done', count: metrics?.onboardingCompletions ?? 0, rate: metrics?.totalInstalls ? `${Math.round(((metrics.onboardingCompletions ?? 0) / metrics.totalInstalls) * 100)}%` : 'N/A' },
+    { label: '4. Account Created', count: metrics?.accountsCreated ?? 0, rate: metrics?.totalInstalls ? `${Math.round(((metrics.accountsCreated ?? 0) / metrics.totalInstalls) * 100)}%` : 'N/A' },
+    { label: '5. First Conversation', count: metrics?.firstConversations ?? 0, rate: metrics?.totalInstalls ? `${Math.round(((metrics.firstConversations ?? 0) / metrics.totalInstalls) * 100)}%` : 'N/A' },
+    { label: '6. First AI Response', count: metrics?.firstAiResponses ?? 0, rate: metrics?.totalInstalls ? `${Math.round(((metrics.firstAiResponses ?? 0) / metrics.totalInstalls) * 100)}%` : 'N/A' }
   ];
 
   return (
