@@ -38,7 +38,8 @@ data class MoodLogResponse(
 data class ChatSendRequest(
   val message: String,
   val user_id: String? = null,
-  val emotion: String? = null
+  val emotion: String? = null,
+  val incognito: Boolean = false
 )
 
 data class ChatSendResponse(
