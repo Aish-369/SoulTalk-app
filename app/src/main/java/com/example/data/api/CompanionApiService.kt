@@ -12,6 +12,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.util.concurrent.TimeUnit
 import com.example.core.ApiConfig
+import com.example.security.SessionAuthenticator
 
 data class CompanionSelectionRequest(
   val companion_type: String,
@@ -581,6 +582,7 @@ interface CompanionApiService {
         .connectTimeout(ApiConfig.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(ApiConfig.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .writeTimeout(ApiConfig.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .authenticator(SessionAuthenticator())
         .addInterceptor { chain ->
           val originalRequest = chain.request()
           val requestBuilder = originalRequest.newBuilder()
