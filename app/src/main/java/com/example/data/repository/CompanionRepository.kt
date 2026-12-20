@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class CompanionRepository(
   private val companionDao: CompanionDao,
@@ -168,122 +169,33 @@ class CompanionRepository(
   }
 
   suspend fun sendChatMessage(message: String, userId: String? = null, emotion: String? = null): ChatSendResponse = withContext(Dispatchers.IO) {
-    val accessToken = sharedPrefs.getString("access_token", "mock_token") ?: "mock_token"
-    val userIdParam = userId ?: sharedPrefs.getString("user_id", "1") ?: "1"
-    
-    // Retry mechanism with logging
+    val accessToken = sharedPrefs.getString("access_token", null)
+    val userIdParam = userId ?: sharedPrefs.getString("user_id", null)
+    val authHeader = accessToken?.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: ""
+
     var lastException: Exception? = null
     repeat(3) { attempt ->
       try {
-        Log.d("CompanionRepository", "Chat API attempt ${attempt + 1}/3 - Request: message='$message', user_id=$userIdParam, emotion=$emotion")
-        val response = apiService.sendChatMessage("Bearer $accessToken", ChatSendRequest(message, userIdParam, emotion))
-        Log.d("CompanionRepository", "Chat API success - Response: reply='${response.reply.take(50)}...', emotion=${response.emotion}, confidence=${response.confidence}")
-        return@withContext response
+        // Do not log private user messages or generated conversation content.
+        return@withContext apiService.sendChatMessage(
+          authHeader,
+          ChatSendRequest(message, userIdParam, emotion)
+        )
       } catch (e: Exception) {
         lastException = e
-        Log.w("CompanionRepository", "Chat API attempt ${attempt + 1}/3 failed: ${e.javaClass.simpleName} - ${e.localizedMessage}")
-        if (attempt < 2) {
-          delay(1000L * (attempt + 1)) // Exponential backoff: 1s, 2s
+        val retryableNetworkFailure = e is IOException
+        Log.w(
+          "CompanionRepository",
+          "Chat request attempt ${attempt + 1}/3 failed: ${e.javaClass.simpleName}"
+        )
+        if (!retryableNetworkFailure || attempt == 2) {
+          throw e
         }
+        delay(500L * (attempt + 1))
       }
     }
-    
-    // All retries failed - use fallback with user-friendly message
-    Log.e("CompanionRepository", "Chat API all retries failed. Using local fallback. Error: ${lastException?.localizedMessage}")
-    
-    // Check if it's a network issue
-    val isNetworkError = lastException?.javaClass?.simpleName?.contains("IOException") == true ||
-                         lastException?.javaClass?.simpleName?.contains("SocketTimeout") == true ||
-                         lastException?.javaClass?.simpleName?.contains("ConnectException") == true
-    
-    if (isNetworkError) {
-      // Network-specific fallback
-      return@withContext ChatSendResponse(
-        message_id = -1,
-        reply = "I'm having trouble connecting right now. Please check your internet connection and try again.",
-        emotion = "neutral",
-        confidence = 0.0,
-        voice_reply_base64 = null
-      )
-    }
-    
-    // Crisis Safety & Emotional Detection in Android Local Fallback (Reconciled with Backend SafetyEngine)
-    val lower = message.lowercase().trim()
 
-    val isNegated = lower.contains("not suicidal") || lower.contains("never suicidal") ||
-                    lower.contains("don't want to die") || lower.contains("dont want to die") ||
-                    lower.contains("do not want to die") || lower.contains("don't want to kill") ||
-                    lower.contains("not gonna kill") || lower.contains("nahi maraycha")
-
-    val isHistorical = lower.contains("last year") || lower.contains("in the past") ||
-                       lower.contains("years ago") || lower.contains("months ago") ||
-                       lower.contains("used to be") || lower.contains("was suicidal")
-
-    val isThirdParty = (lower.contains("friend") || lower.contains("sister") || lower.contains("brother") ||
-                        lower.contains("roommate") || lower.contains("colleague") || lower.contains("partner") ||
-                        lower.contains("someone") || lower.contains("he ") || lower.contains("she ")) &&
-                       (lower.contains("suicid") || lower.contains("kill") || lower.contains("die") || lower.contains("hurt"))
-
-    val isSelfCrisis = !isNegated && !isHistorical && !isThirdParty &&
-                       (lower.contains("end my life") || lower.contains("kill myself") || lower.contains("suicide") ||
-                        lower.contains("maraycha") || lower.contains("jeevan samp") || lower.contains("cut myself") ||
-                        lower.contains("want to die") || lower.contains("nahi jagaycha") || lower.contains("suicidal"))
-
-    if (isThirdParty && !isNegated && !isHistorical) {
-      return@withContext ChatSendResponse(
-        message_id = (100..999).random(),
-        reply = "I hear how alarming, frightening, and painful it is to see someone you care about going through this crisis. You are being a supportive friend, but you do not have to carry this emergency alone. Please connect them with immediate caring help right now: call Tele-MANAS at 14416 (or 1800-891-4416), call KIRAN at 1800-599-0019, or call Emergency Services at 112. Free, confidential support is available 24/7 to guide both of you.",
-        emotion = "third_party_crisis",
-        confidence = 1.0,
-        voice_reply_base64 = null
-      )
-    }
-
-    if (isSelfCrisis) {
-      return@withContext ChatSendResponse(
-        message_id = (100..999).random(),
-        reply = "Mala samajtay ki tula aatta asahyavedana hotayt. Pan tu ektach nahi ahes. Please aattach ya number var call kar: Tele-MANAS (14416 / 1800 891 4416) kinva Kiran (1800-599-0019). He 24/7 free aani confidential ahe. Tujha aayushya khup molacha ahe. 🤍",
-        emotion = "severe_crisis",
-        confidence = 1.0,
-        voice_reply_base64 = null
-      )
-    }
-
-    // Resilient local estimation logic matching backend classifications
-    val emotionDetected = when {
-      lower.contains("happy") || lower.contains("glad") || lower.contains("joy") || lower.contains("anand") || lower.contains("smile") || lower.contains("great") -> "happy"
-      lower.contains("excite") || lower.contains("hyped") || lower.contains("amazing") || lower.contains("utsuk") -> "excited"
-      lower.contains("sad") || lower.contains("cry") || lower.contains("grief") || lower.contains("pain") || lower.contains("down") || lower.contains("radu") || lower.contains("vait") -> "sad"
-      lower.contains("stress") || lower.contains("pressure") || lower.contains("overwhelm") || lower.contains("exhaust") || lower.contains("busy") || lower.contains("exam") || lower.contains("deadline") || lower.contains("thakloy") -> "stressed"
-      lower.contains("anxious") || lower.contains("worry") || lower.contains("fear") || lower.contains("nervous") || lower.contains("scared") || lower.contains("panic") || lower.contains("ghabhar") || lower.contains("kalji") -> "anxious"
-      lower.contains("angry") || lower.contains("mad") || lower.contains("hate") || lower.contains("fight") || lower.contains("annoy") || lower.contains("rag") -> "angry"
-      lower.contains("lone") || lower.contains("isolate") || lower.contains("nobody") || lower.contains("ekta") || lower.contains("ekti") -> "lonely"
-      lower.contains("motivat") || lower.contains("ready") || lower.contains("achieve") || lower.contains("goal") || lower.contains("focus") -> "motivated"
-      else -> "neutral"
-    }
-
-    val localResponse = when {
-      lower.contains("interview") -> "Interview zalyanantar result chi vaat baghna khup stress-inducing asta. Kasa gela interview, tula kaay vatatay tyabaddal?"
-      lower.contains("bhandan") || lower.contains("mummy") || lower.contains("aai") -> "Ghari mummy sobat bhandan zalyaver manala aatun khup tras hoto ani mood kharab hoto. Kahi vishisht goshtivarun bolna zala ka?"
-      lower.contains("overthinking") || lower.contains("vichar") -> "Overthinking mule man khup exhausted ani bechain hota. Aatta sarvat jast konta vichar dokyat firtoy?"
-      lower.contains("college") || lower.contains("abhyas") -> "College cha abhyas ani deadlines cha taan kadhi kadhi khup motha vatto. Ek ek topic gheu, sagla ekach veles karaychi garaj nahi."
-      lower.contains("job") || lower.contains("career") || lower.contains("placement") -> "Job chi chinta ani future cha pressure kharach khup jadd asta. Ya vishayi manat kay vichar yetoy, share karshil?"
-      lower.contains("lone") || lower.contains("ekta") || lower.contains("ekti") -> "Ektepana kharach khup kathin vatato, pan tu ekti nahis. Me ithech ahe tujha bolna aaikayla."
-      emotionDetected == "stressed" -> "Manavar khup load vatat asel tar thoda thambuya. Saglya goshti ekdam handle nahi zallya tari chalel, me ahe sobat."
-      emotionDetected == "anxious" -> "Dhad-dhad vadhlis tar aaju-bajula 3 goshti bagh aani shant ho. Tu ithe safe ahes, aapan haluhalu boluya."
-      emotionDetected == "sad" -> "Tula je vait vatatay te ekdam natural ahe. Man halka karayla ithe share kar, me aiktoye."
-      emotionDetected == "angry" -> "Tula khup rag aalay te me samju shakto. Shant houn bol, me aiktoy."
-      emotionDetected == "excited" || emotionDetected == "happy" -> "Arey wah! He aikun man khup prasanna jhala! Ha positive moment bindass celebrate kar!"
-      else -> "Mala aaikayla aavdel. Manat je chalalay te bindhast share kar, me nehmich tujhyasobat ahe."
-    }
-
-    ChatSendResponse(
-      message_id = (1000..99999).random(),
-      reply = localResponse,
-      emotion = emotionDetected,
-      confidence = 0.90,
-      voice_reply_base64 = null
-    )
+    throw lastException ?: IOException("Chat request failed without a response.")
   }
 
   suspend fun getChatHistory(): List<ChatMessageDto> = withContext(Dispatchers.IO) {
