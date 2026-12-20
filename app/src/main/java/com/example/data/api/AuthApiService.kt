@@ -32,6 +32,11 @@ data class LoginRequest(
   val secret_hash: String
 )
 
+data class GuestAuthRequest(
+  val companion_name: String = "Wolfie",
+  val companion_type: String = "wolfie_guardian"
+)
+
 data class RefreshRequest(
   val refresh_token: String
 )
@@ -66,6 +71,9 @@ interface AuthApiService {
 
   @POST("auth/register")
   suspend fun register(@Body request: RegisterRequest): AuthResponse
+
+  @POST("auth/guest")
+  suspend fun createGuestSession(@Body request: GuestAuthRequest): AuthResponse
 
   @POST("auth/login")
   suspend fun login(@Body request: LoginRequest): AuthResponse
