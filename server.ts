@@ -653,8 +653,11 @@ async function startServer() {
       if (req.user) {
         await dbService.revokeAllUserRefreshTokens(req.user.id);
       }
-    } catch (e) {}
-    res.json({ success: true, message: 'Logged out successfully. All refresh sessions revoked.' });
+      return res.json({ success: true, message: 'Logged out successfully. Refresh session revocation completed.' });
+    } catch (error: any) {
+      console.error('[Auth] Logout session revocation failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'The server could not revoke this session. Local credentials should still be cleared.' });
+    }
   });
 
   // ==========================================
