@@ -700,7 +700,23 @@ async function startServer() {
 
   // Core Chat / Companion Send Handler (Strictly User-Scoped & Rate-Limited)
   const handleChat = async (req: AuthenticatedRequest, res: express.Response) => {
-    const currentUser = await resolveOrCreateUser(req);
+    const incognito = req.body?.incognito === true;
+    // Incognito requests use an in-memory identity only. They must never create a guest
+    // account or touch persistent chat, memory, mood, or analytics records.
+    const currentUser: DbUser = incognito ? {
+      id: 'incognito_ephemeral',
+      name: typeof req.body?.user_name === 'string' ? req.body.user_name.slice(0, 80) : 'Friend',
+      email: 'incognito@invalid.local',
+      password_hash: '',
+      password_salt: '',
+      companion_name: 'Wolfie',
+      companion_type: 'wolfie_guardian',
+      personality_type: 'Gentle Friend',
+      language: typeof req.body?.language === 'string' ? req.body.language : 'mr',
+      is_guest: true,
+      created_at: Date.now(),
+      updated_at: Date.now()
+    } : await resolveOrCreateUser(req);
 
     const {
       message,
@@ -724,10 +740,10 @@ async function startServer() {
     if (crisisCheck.isCrisis && (crisisCheck.level === CrisisLevel.SEVERE || crisisCheck.level === CrisisLevel.HIGH)) {
       const reply = crisisCheck.response || `I hear you are in deep pain. Please call ${HELPLINE_RESOURCES.teleManas} right away.`;
       
-      // Persist in User's Isolated History
-      await dbService.addChatMessage(currentUser.id, 'user', userText, 'SAD', 1.0);
-      const companionMsg = await dbService.addChatMessage(currentUser.id, 'companion', reply, 'SUPPORTIVE', 1.0);
-      const numericId = parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10);
+      // Crisis support is always delivered, but incognito conversations are not persisted.
+      const companionMsg = incognito ? null : await dbService.addChatMessage(currentUser.id, 'companion', reply, 'SUPPORTIVE', 1.0);
+      if (!incognito) await dbService.addChatMessage(currentUser.id, 'user', userText, 'SAD', 1.0);
+      const numericId = companionMsg ? parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10) : 0;
 
       return res.json({
         success: true,
@@ -746,10 +762,10 @@ async function startServer() {
     const emotionalState = analyzeEmotionalState(userText, crisisCheck.level);
 
     // 3. User-isolated context & persistent memories
-    const userMemories = await dbService.getMemories(currentUser.id);
+    const userMemories = incognito ? [] : await dbService.getMemories(currentUser.id);
     const persistentMemoriesList = userMemories.map(m => `[${m.category}] ${m.title}: ${m.description}`);
 
-    const historyMsgs = await dbService.getChatHistory(currentUser.id, 6);
+    const historyMsgs = incognito ? [] : await dbService.getChatHistory(currentUser.id, 6);
     const recentHistory = historyMsgs.map(m => ({
       role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
       content: m.message
@@ -836,6 +852,8 @@ async function startServer() {
     const guard = validateAndSanitizeResponse(replyText, emotionalState, user_name);
     replyText = guard.sanitizedText;
 
+    // Incognito mode deliberately omits request/conversation telemetry and persistent identifiers.
+    if (!incognito) {
     // Telemetry generation (No sensitive data or tokens logged)
     const requestId = `req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const conversationId = String(currentUser.id);
@@ -864,6 +882,7 @@ async function startServer() {
     );
 
     const numericMessageId = parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10);
+    } // end non-incognito persistence and telemetry
 
     res.json({
       success: true,
@@ -888,7 +907,7 @@ async function startServer() {
       retrieved_topics: [emotionalState.topic],
       rag_document_ids: ragDocumentIds,
       offline_capable: true,
-      telemetry: {
+      ...(incognito ? { incognito: true } : { telemetry: {
         request_id: requestId,
         conversation_id: conversationId,
         user_message_hash: userMessageHash,
@@ -902,7 +921,7 @@ async function startServer() {
         quality_guard_result: qualityGuardResult,
         fallback_used: fallbackUsed,
         final_response_hash: finalResponseHash
-      }
+      } })
     });
   };
 
