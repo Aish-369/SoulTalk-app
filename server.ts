@@ -24,10 +24,14 @@ import {
   generateRefreshToken,
   hashToken,
   verifyJwtToken,
+  getJwtSecret,
   requireAuth,
   optionalAuth,
   AuthenticatedRequest
 } from './server/auth';
+
+// Fail fast in managed production environments if a stable shared JWT secret is missing.
+getJwtSecret();
 
 // Rate Limiting Store (Sliding Window by User ID or IP)
 interface RateLimitRecord {
@@ -598,7 +602,13 @@ async function startServer() {
       return res.status(401).json({ success: false, error: 'Invalid or expired refresh token.' });
     }
 
-    const user = await dbService.getUserById(payload.userId);
+    let user: DbUser | null;
+    try {
+      user = await dbService.getUserById(payload.userId);
+    } catch (error: any) {
+      console.error('[Auth] Refresh user lookup failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Authentication service is temporarily unavailable.' });
+    }
     if (!user) {
       return res.status(401).json({ success: false, error: 'User no longer exists.' });
     }
