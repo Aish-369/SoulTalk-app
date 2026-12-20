@@ -97,6 +97,32 @@ object SecureStorage {
 
     fun getAccessToken(): String? = preferences().getString(ACCESS_TOKEN_KEY, null)
 
+    /** Persist a rotated access/refresh token pair as one atomic preferences commit. */
+    fun setSessionTokens(accessToken: String, refreshToken: String) {
+        require(accessToken.isNotBlank()) { "Access token must not be blank." }
+        require(refreshToken.isNotBlank()) { "Refresh token must not be blank." }
+        check(
+            preferences().edit()
+                .putString(ACCESS_TOKEN_KEY, accessToken)
+                .putString(REFRESH_TOKEN_KEY, refreshToken)
+                .commit()
+        ) { "Could not persist the refreshed session securely." }
+    }
+
+    /** Persist all credentials for a newly authenticated account atomically. */
+    fun setSession(accessToken: String, refreshToken: String, userId: String) {
+        require(accessToken.isNotBlank()) { "Access token must not be blank." }
+        require(refreshToken.isNotBlank()) { "Refresh token must not be blank." }
+        require(userId.isNotBlank()) { "User identifier must not be blank." }
+        check(
+            preferences().edit()
+                .putString(ACCESS_TOKEN_KEY, accessToken)
+                .putString(REFRESH_TOKEN_KEY, refreshToken)
+                .putString(USER_ID_KEY, userId)
+                .commit()
+        ) { "Could not persist the authenticated session securely." }
+    }
+
     fun setRefreshToken(token: String) {
         require(token.isNotBlank()) { "Refresh token must not be blank." }
         check(preferences().edit().putString(REFRESH_TOKEN_KEY, token).commit()) {
