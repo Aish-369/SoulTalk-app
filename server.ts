@@ -741,8 +741,8 @@ async function startServer() {
       const reply = crisisCheck.response || `I hear you are in deep pain. Please call ${HELPLINE_RESOURCES.teleManas} right away.`;
       
       // Crisis support is always delivered, but incognito conversations are not persisted.
-      const companionMsg = incognito ? null : await dbService.addChatMessage(currentUser.id, 'companion', reply, 'SUPPORTIVE', 1.0);
       if (!incognito) await dbService.addChatMessage(currentUser.id, 'user', userText, 'SAD', 1.0);
+      const companionMsg = incognito ? null : await dbService.addChatMessage(currentUser.id, 'companion', reply, 'SUPPORTIVE', 1.0);
       const numericId = companionMsg ? parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10) : 0;
 
       return res.json({
