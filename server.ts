@@ -485,7 +485,7 @@ async function startServer() {
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(user);
     await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
 
-    const numericId = parseInt(String(user.id).replace(/\\D/g, '').slice(-8) || '1', 10);
+    const numericId = parseInt(String(user.id).replace(/\D/g, '').slice(-8) || '1', 10);
     res.json({
       success: true,
       token: accessToken,
