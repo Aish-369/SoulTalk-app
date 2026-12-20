@@ -340,7 +340,10 @@ async function startServer() {
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(createdUser);
     try {
       await dbService.storeRefreshToken(createdUser.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    } catch (error: any) {
+      console.error('[Auth] Registration session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'Account created, but a secure session could not be established. Please try logging in again.' });
+    }
 
     const numericId = parseInt(String(createdUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
 
@@ -387,8 +390,16 @@ async function startServer() {
     const accessToken = generateAccessToken(user);
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(user);
     try {
+      try {
       await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    } catch (error: any) {
+      console.error('[Auth] Google session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'A secure session could not be established. Please try again.' });
+    }
+    } catch (error: any) {
+      console.error('[Auth] Login session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'A secure session could not be established. Please try again.' });
+    }
 
     const numericId = parseInt(String(user.id).replace(/\D/g, '').slice(-8) || '1', 10);
 
@@ -538,7 +549,10 @@ async function startServer() {
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(guestUser);
     try {
       await dbService.storeRefreshToken(guestUser.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (e) {}
+    } catch (error: any) {
+      console.error('[Auth] Guest session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'A secure guest session could not be established. Please try again.' });
+    }
 
     const numericId = parseInt(String(guestUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
 
