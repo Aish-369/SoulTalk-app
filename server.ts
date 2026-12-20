@@ -600,21 +600,24 @@ async function startServer() {
       return res.status(401).json({ success: false, error: 'User no longer exists.' });
     }
 
-    // Atomically verify and consume old refresh token to prevent concurrent replay attacks
-    try {
-      const consumed = await dbService.consumeRefreshToken(user.id, hashToken(refreshToken));
-      if (!consumed) {
-        return res.status(401).json({ success: false, error: 'Refresh token has been revoked, expired, or already used.' });
-      }
-    } catch (e: any) {
-      return res.status(500).json({ success: false, error: 'Failed to process refresh token rotation.' });
-    }
-
+    // Rotate the refresh token and persist its replacement in one atomic database statement.
     const newAccessToken = generateAccessToken(user);
     const { token: newRefreshToken, tokenId, expiresAt } = generateRefreshToken(user);
     try {
-      await dbService.storeRefreshToken(user.id, tokenId, hashToken(newRefreshToken), expiresAt);
-    } catch (e) {}
+      const rotated = await dbService.rotateRefreshToken(
+        user.id,
+        hashToken(refreshToken),
+        tokenId,
+        hashToken(newRefreshToken),
+        expiresAt
+      );
+      if (!rotated) {
+        return res.status(401).json({ success: false, error: 'Refresh token has been revoked, expired, or already used.' });
+      }
+    } catch (error: any) {
+      console.error('[Auth] Refresh token rotation failed:', error?.message || error);
+      return res.status(500).json({ success: false, error: 'Failed to process refresh token rotation.' });
+    }
 
     res.json({
       success: true,
