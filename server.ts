@@ -114,7 +114,7 @@ async function startServer() {
     origin: (origin, callback) => {
       // Allow requests with no origin (like native Android Retrofit requests, curl, server-to-server)
       if (!origin) return callback(null, true);
-      const isLocalDevelopmentOrigin = /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(origin);
+      const isLocalDevelopmentOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
       if (allowedOrigins.includes(origin) || isLocalDevelopmentOrigin) {
         return callback(null, true);
       }
