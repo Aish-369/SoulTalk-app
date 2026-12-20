@@ -1,6 +1,8 @@
 package com.example.security
 
+import android.util.Base64
 import android.util.Log
+import org.json.JSONObject
 import com.example.core.ApiConfig
 import com.example.data.api.AuthApiService
 import com.example.data.api.RefreshRequest
@@ -26,8 +28,17 @@ class SessionAuthenticator : Authenticator {
             ?.removePrefix("Bearer ")
             ?.trim()
 
-        // A concurrent request may already have rotated the session.
+        // Never replay a request made by one account using another account's session.
+        if (failedAccessToken.isNullOrBlank()) return@synchronized null
+
+        // A concurrent request may already have rotated the same user's session.
         if (currentAccessToken != failedAccessToken) {
+            val failedSubject = tokenSubject(failedAccessToken)
+            val currentSubject = tokenSubject(currentAccessToken)
+            if (failedSubject.isNullOrBlank() || failedSubject != currentSubject) {
+                Log.w("SessionAuthenticator", "Session changed to a different account; refusing to replay request.")
+                return@synchronized null
+            }
             return@synchronized response.request.newBuilder()
                 .header("Authorization", "Bearer $currentAccessToken")
                 .build()
@@ -64,6 +75,20 @@ class SessionAuthenticator : Authenticator {
                 .build()
         } catch (error: Exception) {
             Log.e("SessionAuthenticator", "Automatic session refresh failed.", error)
+            null
+        }
+    }
+
+    private fun tokenSubject(token: String): String? {
+        return try {
+            val parts = token.split('.')
+            if (parts.size != 3) return null
+            val payload = Base64.decode(
+                parts[1],
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+            ).toString(Charsets.UTF_8)
+            JSONObject(payload).optString("userId").takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
             null
         }
     }
