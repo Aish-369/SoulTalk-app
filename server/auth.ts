@@ -42,7 +42,7 @@ export function getJwtSecret(): string {
     return cachedSecret;
   } catch (error: any) {
     if (error?.code !== 'EEXIST') {
-      throw new Error('Unable to initialize the local JWT signing secret.', { cause: error });
+      throw new Error('Unable to initialize the local JWT signing secret.');
     }
     const existing = fs.readFileSync(tmpSecretFile, 'utf8').trim();
     if (existing.length < 32) {
