@@ -107,7 +107,7 @@ fun LifeTimelineScreen(
         },
         actions = {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(end = 12.dp)) {
-            Icon(Icons.Default.BookmarksOutlined, contentDescription = null, tint = SageGreen, modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.Bookmark, contentDescription = null, tint = SageGreen, modifier = Modifier.size(20.dp))
             Switch(
               checked = storyMode,
               onCheckedChange = { storyMode = it },
