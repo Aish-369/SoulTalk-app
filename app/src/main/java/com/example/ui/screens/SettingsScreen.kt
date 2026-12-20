@@ -140,9 +140,9 @@ fun SettingsScreen(
           scope.launch { repository.updateAiMemoryEnabled(it) }
         }
         Box {
-          SettingAction("AI personality", preferences?.ai_tone ?: "Gentle Friend") {
+          SettingAction("AI personality", preferences?.ai_tone ?: "Gentle Friend", onClick = {
             toneMenuExpanded = true
-          }
+          })
           DropdownMenu(expanded = toneMenuExpanded, onDismissRequest = { toneMenuExpanded = false }) {
             listOf("Gentle Friend", "Calm Listener", "Motivational Coach").forEach { tone ->
               DropdownMenuItem(text = { Text(tone) }, onClick = {
@@ -162,9 +162,9 @@ fun SettingsScreen(
 
       SettingSection(title = "Language") {
         Box {
-          SettingAction("App language", languageLabel(preferences?.language ?: user?.language ?: "en")) {
+          SettingAction("App language", languageLabel(preferences?.language ?: user?.language ?: "en"), onClick = {
             languageMenuExpanded = true
-          }
+          })
           DropdownMenu(expanded = languageMenuExpanded, onDismissRequest = { languageMenuExpanded = false }) {
             listOf("en" to "English", "mr" to "Marathi", "hi" to "Hindi", "auto" to "Auto-detect").forEach { (code, label) ->
               DropdownMenuItem(text = { Text(label) }, onClick = {
