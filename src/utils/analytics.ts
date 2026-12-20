@@ -66,6 +66,7 @@ class AnalyticsManager {
   private sessionStartTime: number;
   private messageCountInSession: number = 0;
   private isFlushing: boolean = false;
+  private eventQueue: AnalyticsEventType[] = [];
 
   constructor() {
     this.sessionStartTime = Date.now();
@@ -127,26 +128,28 @@ class AnalyticsManager {
    * Main tracking method (Privacy-Guaranteed)
    */
   public track(eventType: AnalyticsEventType, _properties?: Record<string, string | number | boolean | undefined>) {
-    // Event properties are deliberately discarded at the collection boundary.
-    void eventType;
-    this.flush();
+    // Retain only the allowlisted event name in volatile memory.
+    this.eventQueue.push(eventType);
+    void this.flush();
   }
 
   public async flush() {
-    if (this.isFlushing) return;
+    if (this.isFlushing || this.eventQueue.length === 0) return;
     this.isFlushing = true;
+    const batch = this.eventQueue.splice(0, 100);
     try {
-      // No user/session IDs, timestamps, or event properties leave the client.
-      // Aggregate-only server telemetry is intentionally best-effort.
-      await fetch('/api/analytics/track', {
+      // Only allowlisted event names leave the client; no IDs, timestamps, or properties.
+      const response = await fetch('/api/analytics/track', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ events: [] })
+        body: JSON.stringify({ events: batch.map(eventType => ({ eventType })) })
       });
+      if (!response.ok) throw new Error('Analytics request failed');
     } catch {
-      // Analytics must never affect core application functionality.
+      // Best-effort telemetry: drop failed batches rather than persist identifiers or metadata.
     } finally {
       this.isFlushing = false;
+      if (this.eventQueue.length > 0) void this.flush();
     }
   }
 
