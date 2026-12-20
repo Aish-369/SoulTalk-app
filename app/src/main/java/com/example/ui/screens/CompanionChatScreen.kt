@@ -228,7 +228,14 @@ fun SoulTalkCompanionChatScreen(
         speakText(sendResponse.reply)
 
       } catch (err: Exception) {
-        Log.e("ChatScreen", "Send message failed: ${err.localizedMessage}")
+        Log.w("ChatScreen", "Chat request failed: ${err.javaClass.simpleName}")
+        chatMessages = chatMessages + ChatMessageDto(
+          id = (10000..99999).random(),
+          role = "companion",
+          message = "I couldn't connect to the AI service, so I haven't generated a reply. Please try again shortly.",
+          emotion = "error",
+          created_at = System.currentTimeMillis()
+        )
       } finally {
         isThinking = false
       }
