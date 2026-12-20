@@ -233,23 +233,48 @@ export async function requireAuth(req: AuthenticatedRequest, res: express.Respon
 
 export async function optionalAuth(req: AuthenticatedRequest, res: express.Response, next: express.NextFunction) {
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.substring(7).trim();
-    const payload = verifyJwtToken(token);
-    if (payload && payload.userId && payload.tokenType !== 'refresh') {
-      try {
-        const user = await dbService.getUserById(payload.userId);
-        if (user) {
-          req.user = user;
-          req.tokenPayload = payload;
-          return next();
-        }
-      } catch (err) {
-        // Fall through to guest
-      }
-    }
+  if (!authHeader) {
+    // Truly anonymous requests may use the guest flow.
+    return next();
   }
 
-  // If no auth token or invalid, proceed as guest
-  next();
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({
+      success: false,
+      error: 'Authorization header must contain a Bearer access token.',
+      code: 'TOKEN_INVALID'
+    });
+  }
+
+  const token = authHeader.substring(7).trim();
+  const payload = verifyJwtToken(token);
+  if (!payload || !payload.userId || payload.tokenType !== 'access') {
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid or expired access token. Please sign in again.',
+      code: 'TOKEN_INVALID'
+    });
+  }
+
+  try {
+    const user = await dbService.getUserById(payload.userId);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        error: 'User account was not found. Please sign in again.',
+        code: 'USER_NOT_FOUND'
+      });
+    }
+
+    req.user = user;
+    req.tokenPayload = payload;
+    return next();
+  } catch (error: any) {
+    console.error('[Auth] Optional authentication lookup failed:', error?.message || error);
+    return res.status(503).json({
+      success: false,
+      error: 'Authentication service is temporarily unavailable. Please retry.',
+      code: 'AUTH_SERVICE_UNAVAILABLE'
+    });
+  }
 }
