@@ -127,4 +127,17 @@ interface CompanionDao {
 
   @Query("UPDATE user_preferences SET notifications_enabled = :enabled WHERE user_id = :userId")
   suspend fun updateNotificationsEnabled(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET voice_enabled = :enabled WHERE user_id = :userId")
+  suspend fun updateVoiceEnabled(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET mood_reminders = :enabled WHERE user_id = :userId")
+  suspend fun updateMoodReminders(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET journal_reminders = :enabled WHERE user_id = :userId")
+  suspend fun updateJournalReminders(userId: Int, enabled: Boolean)
+
+  @Query("UPDATE user_preferences SET biometric_enabled = :enabled WHERE user_id = :userId")
+  suspend fun updateBiometricEnabled(userId: Int, enabled: Boolean)
+
 }
