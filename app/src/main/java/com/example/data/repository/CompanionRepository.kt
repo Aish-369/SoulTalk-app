@@ -176,10 +176,38 @@ class CompanionRepository(
     apiService.getChatContext(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
   }
 
+  /**
+   * Deletes the authenticated account on the server before clearing its local cache.
+   * Local credentials and cached data are retained when the server deletion fails,
+   * so the UI never reports a deletion that did not happen.
+   */
+  suspend fun deleteAccountAndClearLocal(): Boolean = withContext(Dispatchers.IO) {
+    val deletedRemotely = resetProfileDataRemote()
+    if (!deletedRemotely) return@withContext false
+
+    companionDao.clearUsers()
+    companionDao.clearProgress()
+    companionDao.clearVoiceMemories()
+    companionDao.clearBreathingSessions()
+    companionDao.clearCompanionMemories()
+    companionDao.clearAchievements()
+    companionDao.clearCompanionCustomization()
+    companionDao.clearAllTimelineEvents()
+    companionDao.clearUserPreferences()
+    SecureStorage.clearAll()
+    true
+  }
+
   suspend fun clearCompanionData() = withContext(Dispatchers.IO) {
     companionDao.clearUsers()
     companionDao.clearProgress()
-    companionDao.clearTimelineEvents()
+    companionDao.clearVoiceMemories()
+    companionDao.clearBreathingSessions()
+    companionDao.clearCompanionMemories()
+    companionDao.clearAchievements()
+    companionDao.clearCompanionCustomization()
+    companionDao.clearAllTimelineEvents()
+    companionDao.clearUserPreferences()
   }
 
   suspend fun startVoiceSession(voicePersonality: String): VoiceStartResponse = withContext(Dispatchers.IO) {
