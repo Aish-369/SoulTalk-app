@@ -53,12 +53,12 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
   if (!isOpen) return null;
 
   const funnelSteps = [
-    { label: '1. App Install', count: metrics?.totalInstalls || 128, rate: '100%' },
-    { label: '2. First App Open', count: metrics?.firstAppOpens || 124, rate: `${Math.round(((metrics?.firstAppOpens || 124) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '3. Onboarding Done', count: metrics?.onboardingCompletions || 116, rate: `${Math.round(((metrics?.onboardingCompletions || 116) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '4. Account Created', count: metrics?.accountsCreated || 98, rate: `${Math.round(((metrics?.accountsCreated || 98) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '5. First Conversation', count: metrics?.firstConversations || 94, rate: `${Math.round(((metrics?.firstConversations || 94) / (metrics?.totalInstalls || 128)) * 100)}%` },
-    { label: '6. First AI Response', count: metrics?.firstAiResponses || 94, rate: `${Math.round(((metrics?.firstAiResponses || 94) / (metrics?.totalInstalls || 128)) * 100)}%` }
+    { label: '1. App Install', count: metrics?.totalInstalls ?? 0, rate: '100%' },
+    { label: '2. First App Open', count: metrics?.firstAppOpens ?? 0, rate: `${Math.round(((metrics?.firstAppOpens || 124) / (metrics?.totalInstalls || 128)) * 100)}%` },
+    { label: '3. Onboarding Done', count: metrics?.onboardingCompletions ?? 0, rate: `${Math.round(((metrics?.onboardingCompletions || 116) / (metrics?.totalInstalls || 128)) * 100)}%` },
+    { label: '4. Account Created', count: metrics?.accountsCreated ?? 0, rate: `${Math.round(((metrics?.accountsCreated || 98) / (metrics?.totalInstalls || 128)) * 100)}%` },
+    { label: '5. First Conversation', count: metrics?.firstConversations ?? 0, rate: `${Math.round(((metrics?.firstConversations || 94) / (metrics?.totalInstalls || 128)) * 100)}%` },
+    { label: '6. First AI Response', count: metrics?.firstAiResponses ?? 0, rate: `${Math.round(((metrics?.firstAiResponses || 94) / (metrics?.totalInstalls || 128)) * 100)}%` }
   ];
 
   return (
@@ -76,10 +76,10 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                 <h2 className="text-lg font-bold text-slate-800 tracking-tight">SoulTalk Product & Growth Analytics</h2>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Live Telemetry
+                  Process-local Telemetry
                 </span>
               </div>
-              <p className="text-xs text-slate-500">Privacy-First Architecture • Strict Zero PII Retention</p>
+              <p className="text-xs text-slate-500">Aggregate counters only • Reset when the server restarts</p>
             </div>
           </div>
 
@@ -208,7 +208,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <span className="text-xs font-bold text-teal-800 uppercase">1-Day Retention</span>
                         <span className="text-xs px-2 py-0.5 rounded-full bg-teal-200/80 text-teal-900 font-semibold">D1</span>
                       </div>
-                      <p className="text-3xl font-extrabold text-teal-900 mt-2">{metrics?.retention1DayPct}%</p>
+                      <p className="text-3xl font-extrabold text-teal-900 mt-2">{{metrics?.retention1DayPct ?? 'N/A'}%</p>
                       <p className="text-xs text-teal-700 mt-1">Industry mental health median: 45%</p>
                     </div>
 
@@ -217,7 +217,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <span className="text-xs font-bold text-sky-800 uppercase">7-Day Retention</span>
                         <span className="text-xs px-2 py-0.5 rounded-full bg-sky-200/80 text-sky-900 font-semibold">D7</span>
                       </div>
-                      <p className="text-3xl font-extrabold text-sky-900 mt-2">{metrics?.retention7DayPct}%</p>
+                      <p className="text-3xl font-extrabold text-sky-900 mt-2">{{metrics?.retention7DayPct ?? 'N/A'}%</p>
                       <p className="text-xs text-sky-700 mt-1">Healthy sanctuary return habit</p>
                     </div>
 
@@ -226,7 +226,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <span className="text-xs font-bold text-indigo-800 uppercase">30-Day Retention</span>
                         <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-200/80 text-indigo-900 font-semibold">D30</span>
                       </div>
-                      <p className="text-3xl font-extrabold text-indigo-900 mt-2">{metrics?.retention30DayPct}%</p>
+                      <p className="text-3xl font-extrabold text-indigo-900 mt-2">{{metrics?.retention30DayPct ?? 'N/A'}%</p>
                       <p className="text-xs text-indigo-700 mt-1">Long-term emotional companion bond</p>
                     </div>
                   </div>
@@ -255,7 +255,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <span>Avg Session Duration</span>
                       </div>
                       <p className="text-2xl font-bold text-slate-800 mt-1">
-                        {Math.floor((metrics?.averageSessionDurationSec || 284) / 60)}m {(metrics?.averageSessionDurationSec || 284) % 60}s
+                        {Math.floor((metrics?.averageSessionDurationSec ?? 0) / 60)}m {(metrics?.averageSessionDurationSec || 284) % 60}s
                       </p>
                     </div>
                   </div>
@@ -280,7 +280,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
                           <div
                             className="h-full rounded-full bg-teal-500"
-                            style={{ width: `${Math.round(((metrics?.voiceUsageCount || 185) / ((metrics?.totalMessagesSent || 842) + (metrics?.voiceUsageCount || 185))) * 100)}%` }}
+                            style={{ width: `${Math.round(((metrics?.voiceUsageCount ?? 0) / ((metrics?.totalMessagesSent ?? 0) + (metrics?.voiceUsageCount || 185))) * 100)}%` }}
                           />
                         </div>
                         <div className="flex justify-between text-xs text-slate-600">
@@ -290,7 +290,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                         <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
                           <div
                             className="h-full rounded-full bg-sky-500"
-                            style={{ width: `${Math.min(100, Math.round(((metrics?.moodFeatureUsageCount || 294) / 400) * 100))}%` }}
+                            style={{ width: `${Math.min(100, Math.round(((metrics?.moodFeatureUsageCount ?? 0) / 400) * 100))}%` }}
                           />
                         </div>
                       </div>
@@ -322,13 +322,13 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
                       <span className="text-[11px] font-semibold text-emerald-800 uppercase">API Success Rate</span>
-                      <p className="text-2xl font-bold text-emerald-900 mt-1">{metrics?.apiSuccessRatePct}%</p>
+                      <p className="text-2xl font-bold text-emerald-900 mt-1">{{metrics?.apiSuccessRatePct ?? 'N/A'}%</p>
                       <span className="text-[11px] text-emerald-700 font-medium">{metrics?.apiFailureCount} edge fallbacks</span>
                     </div>
 
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                       <span className="text-[11px] font-semibold text-slate-500 uppercase">Crash Rate</span>
-                      <p className="text-2xl font-bold text-slate-800 mt-1">{metrics?.crashRatePct}%</p>
+                      <p className="text-2xl font-bold text-slate-800 mt-1">{{metrics?.crashRatePct ?? 'N/A'}%</p>
                       <span className="text-[11px] text-emerald-600 font-medium">0 Fatal Crashes</span>
                     </div>
 
