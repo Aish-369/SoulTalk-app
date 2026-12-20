@@ -911,13 +911,13 @@ async function startServer() {
       model: genResult.modelUsed,
       model_provider: genResult.modelProvider,
       fallback_used: genResult.fallbackUsed,
-      safety_result: safetyResult,
+      safety_result: crisisCheck.isCrisis ? `CRISIS_${crisisCheck.level}` : 'SAFE',
       ...(incognito ? {} : { response_hash: (telemetry?.final_response_hash as string) }),
       emotional_state: emotionalState,
       rag_mode: routing.retrieveKnowledge ? 'KNOWLEDGE_RAG' : 'GENERATIVE_DIRECT',
       retrieved_count: knowledgeSnippets.length,
       retrieved_topics: [emotionalState.topic],
-      rag_document_ids: ragDocumentIds,
+      rag_document_ids: knowledgeSnippets.map(k => k.id || k.topic),
       offline_capable: true,
       ...(incognito ? { incognito: true } : { telemetry })
     });
