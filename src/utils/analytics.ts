@@ -52,7 +52,6 @@ export interface AnalyticsAggregateMetrics {
 
 const STORAGE_KEYS = {
   INSTALL_TIME: 'soultalk_install_timestamp',
-  SESSION_START: 'soultalk_session_start_time',
   SESSION_MSG_COUNT: 'soultalk_session_msg_count',
   FIRST_CONV_RECORDED: 'soultalk_first_conv_done',
   FIRST_AI_RECORDED: 'soultalk_first_ai_done',
@@ -63,13 +62,11 @@ const STORAGE_KEYS = {
 };
 
 class AnalyticsManager {
-  private sessionStartTime: number;
   private messageCountInSession: number = 0;
   private isFlushing: boolean = false;
   private eventQueue: AnalyticsEventType[] = [];
 
   constructor() {
-    this.sessionStartTime = Date.now();
     this.initSession();
   }
 
@@ -222,7 +219,6 @@ class AnalyticsManager {
   }
 
   public endSession() {
-    const durationSec = Math.floor((Date.now() - this.sessionStartTime) / 1000);
     this.track('session_end');
     this.flush();
   }
