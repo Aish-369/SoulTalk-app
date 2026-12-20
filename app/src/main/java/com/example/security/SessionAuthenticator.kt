@@ -57,8 +57,7 @@ class SessionAuthenticator : Authenticator {
                 return@synchronized null
             }
 
-            SecureStorage.setAccessToken(body.access_token)
-            SecureStorage.setRefreshToken(body.refresh_token)
+            SecureStorage.setSessionTokens(body.access_token, body.refresh_token)
 
             response.request.newBuilder()
                 .header("Authorization", "Bearer ${body.access_token}")
