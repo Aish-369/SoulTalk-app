@@ -38,20 +38,9 @@ const rateLimitMap = new Map<string, RateLimitRecord>();
 
 function rateLimiter(limit: number = 30, windowMs: number = 60000, endpointName: string = 'endpoint') {
   return (req: AuthenticatedRequest, res: express.Response, next: express.NextFunction) => {
-    // If user object not yet attached by middleware, try inspecting Authorization header directly
-    let userId = req.user?.id;
-    if (!userId && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-      try {
-        const token = req.headers.authorization.substring(7).trim();
-        const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
-        if (payload && payload.userId) {
-          userId = payload.userId;
-        }
-      } catch (e) {
-        // Fall back to IP
-      }
-    }
-
+    // Use only an identity already verified by authentication middleware.
+    // Never trust a decoded-but-unverified JWT payload for rate-limit identity.
+    const userId = req.user?.id;
     const key = userId ? `user_${userId}_${endpointName}` : `ip_${req.ip || req.socket.remoteAddress || '127.0.0.1'}_${endpointName}`;
     const now = Date.now();
     const record = rateLimitMap.get(key);
@@ -390,12 +379,7 @@ async function startServer() {
     const accessToken = generateAccessToken(user);
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(user);
     try {
-      try {
       await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
-    } catch (error: any) {
-      console.error('[Auth] Google session persistence failed:', error?.message || error);
-      return res.status(503).json({ success: false, error: 'A secure session could not be established. Please try again.' });
-    }
     } catch (error: any) {
       console.error('[Auth] Login session persistence failed:', error?.message || error);
       return res.status(503).json({ success: false, error: 'A secure session could not be established. Please try again.' });
@@ -494,7 +478,12 @@ async function startServer() {
 
     const accessToken = generateAccessToken(user);
     const { token: refreshToken, tokenId, expiresAt } = generateRefreshToken(user);
-    await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
+    try {
+      await dbService.storeRefreshToken(user.id, tokenId, hashToken(refreshToken), expiresAt);
+    } catch (error: any) {
+      console.error('[Auth] Google session persistence failed:', error?.message || error);
+      return res.status(503).json({ success: false, error: 'A secure session could not be established. Please try again.' });
+    }
 
     const numericId = parseInt(String(user.id).replace(/\D/g, '').slice(-8) || '1', 10);
     res.json({
