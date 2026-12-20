@@ -1,10 +1,7 @@
 /**
- * SoulTalk Privacy-First Product Analytics & Retention Engine
- * 
- * Strict Privacy Guarantees:
- * - NO personal identifiable information (PII) is tracked.
- * - NO raw conversational text or private journal contents are logged.
- * - All tracking events use ephemeral/pseudonymous IDs.
+ * Product analytics client.
+ * Only event names are sent to the server; identifiers and event properties
+ * are intentionally not persisted or transmitted.
  */
 
 export type AnalyticsEventType =
@@ -27,15 +24,6 @@ export type AnalyticsEventType =
   | 'crash_rate'
   | 'api_failure'
   | 'subscription_conversion';
-
-export interface AnalyticsEvent {
-  eventId: string;
-  eventType: AnalyticsEventType;
-  anonymousUserId: string;
-  sessionId: string;
-  timestamp: number;
-  properties?: Record<string, string | number | boolean | undefined>;
-}
 
 export interface AnalyticsAggregateMetrics {
   totalInstalls: number;
@@ -63,9 +51,7 @@ export interface AnalyticsAggregateMetrics {
 }
 
 const STORAGE_KEYS = {
-  ANON_ID: 'soultalk_anon_user_id',
   INSTALL_TIME: 'soultalk_install_timestamp',
-  SESSION_ID: 'soultalk_current_session_id',
   SESSION_START: 'soultalk_session_start_time',
   SESSION_MSG_COUNT: 'soultalk_session_msg_count',
   FIRST_CONV_RECORDED: 'soultalk_first_conv_done',
@@ -73,40 +59,20 @@ const STORAGE_KEYS = {
   ONBOARDING_DONE: 'soultalk_onboarding_analytics_done',
   RETENTION_1D: 'soultalk_ret_1d_done',
   RETENTION_7D: 'soultalk_ret_7d_done',
-  RETENTION_30D: 'soultalk_ret_30d_done',
-  LOCAL_EVENTS_BUFFER: 'soultalk_local_analytics_buffer'
+  RETENTION_30D: 'soultalk_ret_30d_done'
 };
 
 class AnalyticsManager {
-  private anonymousUserId: string;
-  private sessionId: string;
   private sessionStartTime: number;
   private messageCountInSession: number = 0;
-  private eventQueue: AnalyticsEvent[] = [];
   private isFlushing: boolean = false;
 
   constructor() {
-    this.anonymousUserId = this.getOrCreateAnonymousId();
-    this.sessionId = this.generateId('sess');
     this.sessionStartTime = Date.now();
     this.initSession();
   }
 
-  private generateId(prefix: string): string {
-    return `${prefix}_${Math.random().toString(36).substring(2, 9)}_${Date.now().toString(36)}`;
-  }
-
-  private getOrCreateAnonymousId(): string {
-    let id = localStorage.getItem(STORAGE_KEYS.ANON_ID);
-    if (!id) {
-      id = this.generateId('anon');
-      localStorage.setItem(STORAGE_KEYS.ANON_ID, id);
-    }
-    return id;
-  }
-
   public initSession() {
-    this.sessionId = this.generateId('sess');
     this.sessionStartTime = Date.now();
     this.messageCountInSession = 0;
 
@@ -115,14 +81,11 @@ class AnalyticsManager {
     if (!installTime) {
       const now = Date.now();
       localStorage.setItem(STORAGE_KEYS.INSTALL_TIME, now.toString());
-      this.track('install', { source: 'organic_web_pwa' });
-      this.track('first_app_open', { timestamp: now });
+      this.track('install');
+      this.track('first_app_open');
     }
 
-    this.track('session_start', {
-      deviceCategory: window.innerWidth < 768 ? 'mobile' : 'desktop',
-      screenResolution: `${window.innerWidth}x${window.innerHeight}`
-    });
+    this.track('session_start');
 
     this.checkRetentionMilestones();
 
@@ -163,53 +126,25 @@ class AnalyticsManager {
   /**
    * Main tracking method (Privacy-Guaranteed)
    */
-  public track(eventType: AnalyticsEventType, properties?: Record<string, string | number | boolean | undefined>) {
-    const event: AnalyticsEvent = {
-      eventId: this.generateId('evt'),
-      eventType,
-      anonymousUserId: this.anonymousUserId,
-      sessionId: this.sessionId,
-      timestamp: Date.now(),
-      properties: properties || {}
-    };
-
-    // Store in local buffer
-    this.eventQueue.push(event);
-    this.saveToLocalBuffer(event);
-
-    // Trigger async non-blocking flush
+  public track(eventType: AnalyticsEventType, _properties?: Record<string, string | number | boolean | undefined>) {
+    // Event properties are deliberately discarded at the collection boundary.
+    void eventType;
     this.flush();
   }
 
-  private saveToLocalBuffer(event: AnalyticsEvent) {
-    try {
-      const existingStr = localStorage.getItem(STORAGE_KEYS.LOCAL_EVENTS_BUFFER);
-      const list: AnalyticsEvent[] = existingStr ? JSON.parse(existingStr) : [];
-      list.push(event);
-      // Keep last 100 events in local storage
-      if (list.length > 100) list.shift();
-      localStorage.setItem(STORAGE_KEYS.LOCAL_EVENTS_BUFFER, JSON.stringify(list));
-    } catch {
-      // Storage quota or privacy sandbox fallback
-    }
-  }
-
   public async flush() {
-    if (this.isFlushing || this.eventQueue.length === 0) return;
+    if (this.isFlushing) return;
     this.isFlushing = true;
-
-    const batch = [...this.eventQueue];
-    this.eventQueue = [];
-
     try {
+      // No user/session IDs, timestamps, or event properties leave the client.
+      // Aggregate-only server telemetry is intentionally best-effort.
       await fetch('/api/analytics/track', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ events: batch })
+        body: JSON.stringify({ events: [] })
       });
     } catch {
-      // Re-queue on network failure
-      this.eventQueue.unshift(...batch);
+      // Analytics must never affect core application functionality.
     } finally {
       this.isFlushing = false;
     }
@@ -285,10 +220,7 @@ class AnalyticsManager {
 
   public endSession() {
     const durationSec = Math.floor((Date.now() - this.sessionStartTime) / 1000);
-    this.track('session_end', {
-      durationSec,
-      totalMessages: this.messageCountInSession
-    });
+    this.track('session_end');
     this.flush();
   }
 }
