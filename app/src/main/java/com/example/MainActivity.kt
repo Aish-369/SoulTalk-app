@@ -7,12 +7,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import com.example.security.SecureStorage
 import com.example.ui.screens.SoulTalkApp
 import com.example.ui.theme.MyApplicationTheme
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    SecureStorage.initialize(applicationContext)
     // Supports drawing content full-bleed behind the system status and navigation bars beautifully.
     enableEdgeToEdge()
     setContent {
