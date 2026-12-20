@@ -852,44 +852,56 @@ async function startServer() {
     const guard = validateAndSanitizeResponse(replyText, emotionalState, user_name);
     replyText = guard.sanitizedText;
 
-    // Incognito mode deliberately omits request/conversation telemetry and persistent identifiers.
+    // Incognito requests never emit conversation telemetry or write chat rows.
+    let numericMessageId = 0;
+    let responseEmotion = emotion === 'HAPPY' || emotion === 'EXCITED' ? 'HAPPY' : 'SUPPORTIVE';
+    let telemetry: Record<string, unknown> | undefined;
     if (!incognito) {
-    // Telemetry generation (No sensitive data or tokens logged)
-    const requestId = `req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    const conversationId = String(currentUser.id);
-    const userMessageHash = crypto.createHash('sha256').update(userText).digest('hex').slice(0, 16);
-    const finalPromptHash = crypto.createHash('sha256').update(systemPrompt + '\n' + userText).digest('hex').slice(0, 16);
-    const modelProvider = genResult.modelProvider;
-    const modelName = genResult.modelUsed;
-    const ragDocumentIds = knowledgeSnippets.map(k => k.id || k.topic);
-    const safetyResult = crisisCheck.isCrisis ? `CRISIS_${crisisCheck.level}` : 'SAFE';
-    const emotionResult = emotion;
-    const rawModelResponseHash = crypto.createHash('sha256').update(genResult.rawModelResponse || '').digest('hex').slice(0, 16);
-    const qualityGuardResult = guard.isValid ? 'VALID' : `VIOLATIONS_${guard.violations.length}`;
-    const fallbackUsed = genResult.fallbackUsed;
-    const finalResponseHash = crypto.createHash('sha256').update(replyText).digest('hex').slice(0, 16);
+      const requestId = `req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const conversationId = String(currentUser.id);
+      const userMessageHash = crypto.createHash('sha256').update(userText).digest('hex').slice(0, 16);
+      const finalPromptHash = crypto.createHash('sha256').update(systemPrompt + '\\n' + userText).digest('hex').slice(0, 16);
+      const ragDocumentIds = knowledgeSnippets.map(k => k.id || k.topic);
+      const safetyResult = crisisCheck.isCrisis ? `CRISIS_${crisisCheck.level}` : 'SAFE';
+      const rawModelResponseHash = crypto.createHash('sha256').update(genResult.rawModelResponse || '').digest('hex').slice(0, 16);
+      const qualityGuardResult = guard.isValid ? 'VALID' : `VIOLATIONS_${guard.violations.length}`;
+      const finalResponseHash = crypto.createHash('sha256').update(replyText).digest('hex').slice(0, 16);
 
-    console.log(`[Telemetry] REQUEST_ID=${requestId} CONVERSATION_ID=${conversationId} USER_MESSAGE_HASH=${userMessageHash} FINAL_PROMPT_HASH=${finalPromptHash} MODEL_PROVIDER=${modelProvider} MODEL_NAME=${modelName} RAG_DOCUMENT_IDS=[${ragDocumentIds.join(',')}] SAFETY_RESULT=${safetyResult} EMOTION_RESULT=${emotionResult} RAW_MODEL_RESPONSE_HASH=${rawModelResponseHash} QUALITY_GUARD_RESULT=${qualityGuardResult} FALLBACK_USED=${fallbackUsed} FINAL_RESPONSE_HASH=${finalResponseHash}`);
+      console.log(`[Telemetry] REQUEST_ID=${requestId} CONVERSATION_ID=${conversationId} USER_MESSAGE_HASH=${userMessageHash} FINAL_PROMPT_HASH=${finalPromptHash} MODEL_PROVIDER=${genResult.modelProvider} MODEL_NAME=${genResult.modelUsed} RAG_DOCUMENT_IDS=[${ragDocumentIds.join(',')}] SAFETY_RESULT=${safetyResult} EMOTION_RESULT=${emotion} RAW_MODEL_RESPONSE_HASH=${rawModelResponseHash} QUALITY_GUARD_RESULT=${qualityGuardResult} FALLBACK_USED=${genResult.fallbackUsed} FINAL_RESPONSE_HASH=${finalResponseHash}`);
 
-    // Persist in User-Isolated Database
-    await dbService.addChatMessage(currentUser.id, 'user', userText, emotion, emotionConfidence);
-    const companionMsg = await dbService.addChatMessage(
-      currentUser.id,
-      'companion',
-      replyText,
-      emotion === 'HAPPY' || emotion === 'EXCITED' ? 'HAPPY' : 'SUPPORTIVE',
-      1.0
-    );
-
-    const numericMessageId = parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    } // end non-incognito persistence and telemetry
+      await dbService.addChatMessage(currentUser.id, 'user', userText, emotion, emotionConfidence);
+      const companionMsg = await dbService.addChatMessage(
+        currentUser.id,
+        'companion',
+        replyText,
+        responseEmotion,
+        1.0
+      );
+      numericMessageId = parseInt(String(companionMsg.id).replace(/\\D/g, '').slice(-8) || '1', 10);
+      responseEmotion = companionMsg.emotion;
+      telemetry = {
+        request_id: requestId,
+        conversation_id: conversationId,
+        user_message_hash: userMessageHash,
+        final_prompt_hash: finalPromptHash,
+        model_provider: genResult.modelProvider,
+        model_name: genResult.modelUsed,
+        rag_document_ids: ragDocumentIds,
+        safety_result: safetyResult,
+        emotion_result: emotion,
+        raw_model_response_hash: rawModelResponseHash,
+        quality_guard_result: qualityGuardResult,
+        fallback_used: genResult.fallbackUsed,
+        final_response_hash: finalResponseHash
+      };
+    }
 
     res.json({
       success: true,
       message_id: numericMessageId,
       reply: replyText,
       message: replyText,
-      emotion: companionMsg.emotion,
+      emotion: responseEmotion,
       confidence: emotionConfidence,
       engine_used: genResult.engineUsed,
       generation_mode: genResult.generationMode,
@@ -897,31 +909,17 @@ async function startServer() {
       knowledge_retrieved: genResult.knowledgeRetrieved,
       training_exemplar_used: false,
       model: genResult.modelUsed,
-      model_provider: modelProvider,
-      fallback_used: fallbackUsed,
+      model_provider: genResult.modelProvider,
+      fallback_used: genResult.fallbackUsed,
       safety_result: safetyResult,
-      response_hash: finalResponseHash,
+      ...(incognito ? {} : { response_hash: (telemetry?.final_response_hash as string) }),
       emotional_state: emotionalState,
       rag_mode: routing.retrieveKnowledge ? 'KNOWLEDGE_RAG' : 'GENERATIVE_DIRECT',
       retrieved_count: knowledgeSnippets.length,
       retrieved_topics: [emotionalState.topic],
       rag_document_ids: ragDocumentIds,
       offline_capable: true,
-      ...(incognito ? { incognito: true } : { telemetry: {
-        request_id: requestId,
-        conversation_id: conversationId,
-        user_message_hash: userMessageHash,
-        final_prompt_hash: finalPromptHash,
-        model_provider: modelProvider,
-        model_name: modelName,
-        rag_document_ids: ragDocumentIds,
-        safety_result: safetyResult,
-        emotion_result: emotionResult,
-        raw_model_response_hash: rawModelResponseHash,
-        quality_guard_result: qualityGuardResult,
-        fallback_used: fallbackUsed,
-        final_response_hash: finalResponseHash
-      } })
+      ...(incognito ? { incognito: true } : { telemetry })
     });
   };
 
