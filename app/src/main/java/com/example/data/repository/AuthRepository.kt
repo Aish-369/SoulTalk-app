@@ -68,6 +68,7 @@ class AuthRepository(
 
     SecureStorage.setAccessToken(response.access_token)
     SecureStorage.setRefreshToken(response.refresh_token)
+    SecureStorage.setUserId(userDto.id.toString())
     return true
   }
 
