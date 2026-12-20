@@ -175,7 +175,7 @@ class CompanionRepository(
 
   suspend fun sendChatMessage(message: String, userId: String? = null, emotion: String? = null): ChatSendResponse = withContext(Dispatchers.IO) {
     val accessToken = SecureStorage.getAccessToken()
-    val userIdParam = userId ?: sharedPrefs.getString("user_id", null)
+    val userIdParam = userId ?: SecureStorage.getUserId()
     val authHeader = accessToken?.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: ""
 
     var lastException: Exception? = null
