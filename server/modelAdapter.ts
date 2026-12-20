@@ -1,6 +1,6 @@
 import { EmotionalState } from './emotionalStateEngine';
 import { GenerationMode } from './conversationRouter';
-import { validateAndSanitizeResponse, generateDiverseFallback } from './qualityGuard';
+import { validateAndSanitizeResponse } from './qualityGuard';
 import { selfHostedLLM } from './llm/selfHostedProvider';
 import { geminiLLM } from './llm/geminiProvider';
 import { getLLMConfig } from './llm/llmConfig';
@@ -104,13 +104,9 @@ export async function generateCompanionResponse(
     }
   }
 
-  // 3. Last-Resort Graceful Degradation (Engages ONLY if all live inference endpoints are down)
+  // Never present a scripted fallback as a genuine AI-generated response.
   if (!rawReply) {
-    rawReply = generateDiverseFallback(emotionalState, userName, companionName, userMessage);
-    modelUsed = 'soultalk-graceful-resilience-engine';
-    modelProvider = 'fallback_engine';
-    engineUsed = 'FALLBACK';
-    fallbackUsed = true;
+    throw new Error('AI_PROVIDER_UNAVAILABLE');
   }
 
   const rawModelResponse = rawReply;
@@ -126,12 +122,7 @@ export async function generateCompanionResponse(
       v.includes('unreasonably short')
     );
     if (hasCriticalViolation || !rawReply || rawReply.length < 8) {
-      rawReply = generateDiverseFallback(emotionalState, userName, companionName, userMessage);
-      modelUsed = 'soultalk-graceful-resilience-engine';
-      modelProvider = 'fallback_engine';
-      engineUsed = 'FALLBACK';
-      fallbackUsed = true;
-      guardResult = validateAndSanitizeResponse(rawReply, emotionalState, userName);
+      throw new Error('AI_RESPONSE_REJECTED');
     }
   }
 
