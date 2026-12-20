@@ -17,7 +17,9 @@ concurrency:
 jobs:
   android:
     name: Android assemble and unit tests
-    runs-on: ubuntu-latest
+    # The Android emulator runner is not booting on the current Ubuntu 26.04 hosted image.
+    # Keep instrumentation tests on the supported Ubuntu 24.04 runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out source
