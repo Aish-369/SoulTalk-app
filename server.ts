@@ -887,7 +887,7 @@ async function startServer() {
     });
   };
 
-  app.post(['/api/chat', '/api/chat/send', '/chat/send', '/chat'], optionalAuth, rateLimiter(1000, 60000, 'chat_send'), handleChat);
+  app.post(['/api/chat', '/api/chat/send', '/chat/send', '/chat'], optionalAuth, rateLimiter(30, 60000, 'chat_send'), handleChat);
 
   // RAG and Neon Database Diagnostics & Verification endpoint
   app.get(['/api/rag/verify', '/rag/verify', '/api/rag/status'], async (req, res) => {
