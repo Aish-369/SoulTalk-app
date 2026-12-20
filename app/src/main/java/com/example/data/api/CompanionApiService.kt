@@ -330,7 +330,9 @@ data class ProfileResetResponse(
 
 data class ProfileExportResponse(
   val success: Boolean,
-  val data_url: String? = null,
+  val exported_at: String? = null,
+  val user_id: String? = null,
+  val data: Map<String, Any?>? = null,
   val message: String
 )
 
