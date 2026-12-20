@@ -76,6 +76,7 @@ fun SoulTalkCompanionChatScreen(
   // UI state variables
   var writtenMessage by remember { mutableStateOf("") }
   var isThinking by remember { mutableStateOf(false) }
+  var incognitoMode by remember { mutableStateOf(false) }
   var detectedEmotionState by remember { mutableStateOf("neutral") }
   var wolfieCurrentEmotion by remember { mutableStateOf(WolfieEmotion.LISTENING) }
   
@@ -147,7 +148,7 @@ fun SoulTalkCompanionChatScreen(
 
     // Load message history from repository
     try {
-      val history = companionRepo.getChatHistory()
+      val history = if (incognitoMode) emptyList() else companionRepo.getChatHistory()
       chatMessages = history
       if (history.isNotEmpty()) {
         detectedEmotionState = history.last().emotion ?: "neutral"
@@ -211,7 +212,7 @@ fun SoulTalkCompanionChatScreen(
     // 2. Perform background dispatch
     coroutineScope.launch {
       try {
-        val sendResponse = companionRepo.sendChatMessage(cleanMsg)
+        val sendResponse = companionRepo.sendChatMessage(cleanMsg, incognito = incognitoMode)
         
         // 3. Append helper companion reply inside the state
         val companionReply = ChatMessageDto(
@@ -340,6 +341,25 @@ fun SoulTalkCompanionChatScreen(
           }
         },
         actions = {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (incognitoMode) "Incognito" else "Private", fontSize = 10.sp, color = if (incognitoMode) SoftLavender else QuietCharcoal.copy(alpha = 0.6f))
+            Switch(
+              checked = incognitoMode,
+              onCheckedChange = { enabled ->
+                incognitoMode = enabled
+                chatMessages = emptyList()
+                stopVoice()
+                if (!enabled) {
+                  coroutineScope.launch {
+                    runCatching { companionRepo.getChatHistory() }
+                      .onSuccess { chatMessages = it }
+                      .onFailure { Log.w("ChatScreen", "History reload failed: ${it.javaClass.simpleName}") }
+                  }
+                }
+              },
+              modifier = Modifier.testTag("incognito_mode_switch")
+            )
+          }
           if (isSpeechActive) {
             IconButton(
               onClick = { stopVoice() },
