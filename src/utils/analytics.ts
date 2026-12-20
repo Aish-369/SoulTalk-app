@@ -71,7 +71,6 @@ class AnalyticsManager {
   }
 
   public initSession() {
-    this.sessionStartTime = Date.now();
     this.messageCountInSession = 0;
 
     // Check Install & First Open
