@@ -9,9 +9,18 @@ export interface LLMConfig {
   topP: number;
 }
 
+function configuredValue(value?: string): string | undefined {
+  const normalized = value?.trim();
+  return normalized && !/^NOT_CONFIGURED$/i.test(normalized) ? normalized : undefined;
+}
+
 export function getLLMConfig(): LLMConfig {
-  const customEndpoint = process.env.SELF_HOSTED_LLM_URL || process.env.OPENAI_BASE_URL || process.env.OLLAMA_URL;
-  const apiKey = process.env.SELF_HOSTED_LLM_API_KEY || process.env.OPENAI_API_KEY || '';
+  const customEndpoint = configuredValue(process.env.SELF_HOSTED_LLM_URL)
+    || configuredValue(process.env.OPENAI_BASE_URL)
+    || configuredValue(process.env.OLLAMA_URL);
+  const apiKey = configuredValue(process.env.SELF_HOSTED_LLM_API_KEY)
+    || configuredValue(process.env.OPENAI_API_KEY)
+    || '';
   const modelName = process.env.SELF_HOSTED_LLM_MODEL || process.env.OLLAMA_MODEL || process.env.LLM_MODEL || 'qwen2.5:3b-instruct';
 
   if (customEndpoint && customEndpoint.trim().length > 0) {
