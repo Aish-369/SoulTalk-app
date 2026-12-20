@@ -878,7 +878,7 @@ async function startServer() {
         responseEmotion,
         1.0
       );
-      numericMessageId = parseInt(String(companionMsg.id).replace(/\\D/g, '').slice(-8) || '1', 10);
+      numericMessageId = parseInt(String(companionMsg.id).replace(/\D/g, '').slice(-8) || '1', 10);
       responseEmotion = companionMsg.emotion;
       telemetry = {
         request_id: requestId,
