@@ -145,6 +145,21 @@ class AuthRepository(
   }
 
   suspend fun logout() = withContext(Dispatchers.IO) {
+    val currentRefreshToken = SecureStorage.getRefreshToken()
+    if (!currentRefreshToken.isNullOrBlank()) {
+      try {
+        val response = apiService.logout(
+          com.example.data.api.RefreshRequest(refresh_token = currentRefreshToken)
+        )
+        if (!response.success) {
+          Log.w("AuthRepository", "Server did not confirm refresh-session revocation.")
+        }
+      } catch (error: Exception) {
+        // Always clear local credentials, even when the device is offline.
+        // The server-side refresh token will expire naturally if revocation cannot reach the API.
+        Log.w("AuthRepository", "Remote logout could not reach the server; clearing local session.", error)
+      }
+    }
     SecureStorage.clearAll()
     context.getSharedPreferences("soultalk_secure_prefs", Context.MODE_PRIVATE)
       .edit().remove("is_logged_in").apply()
