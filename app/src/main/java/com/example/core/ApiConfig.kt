@@ -1,6 +1,7 @@
 package com.example.core
 
 import android.content.Context
+import com.example.security.SecureStorage
 
 /**
  * Central Android API configuration.
@@ -9,9 +10,6 @@ import android.content.Context
  * preferences store used by the existing authentication repository.
  */
 object ApiConfig {
-    private const val ACCESS_TOKEN_KEY = "access_token"
-    private const val AUTH_PREFERENCES = "soultalk_secure_prefs"
-
     const val CLOUD_BASE_URL = "https://ais-dev-byrih4kpeyzpyp7htmlzlu-607559042008.asia-east1.run.app/"
 
     val baseUrl: String
@@ -20,11 +18,8 @@ object ApiConfig {
     fun getBaseUrl(context: Context): String = baseUrl
 
     fun getAuthHeader(context: Context): String {
-        val token = context.applicationContext
-            .getSharedPreferences(AUTH_PREFERENCES, Context.MODE_PRIVATE)
-            .getString(ACCESS_TOKEN_KEY, null)
-            ?.trim()
-            .orEmpty()
+        SecureStorage.initialize(context.applicationContext)
+        val token = SecureStorage.getAccessToken()?.trim().orEmpty()
 
         if (token.isBlank()) return ""
         return if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token"
