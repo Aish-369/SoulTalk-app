@@ -1138,7 +1138,7 @@ async function startServer() {
       session_id: session.id,
       session,
       xp_earned: xpEarned,
-      total_xp: stats.total_xp,
+      total_xp: stats.totalXp,
       stats
     });
   });
@@ -1342,7 +1342,6 @@ async function startServer() {
       ai_memory_enabled: settings.ai_memory_enabled,
       voice_enabled: settings.voice_enabled,
       ai_tone: settings.ai_tone,
-      theme: settings.theme,
       language: settings.language,
       settings
     });
