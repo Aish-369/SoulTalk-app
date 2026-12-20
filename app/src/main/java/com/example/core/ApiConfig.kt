@@ -6,8 +6,7 @@ import com.example.security.SecureStorage
 /**
  * Central Android API configuration.
  *
- * Keep one canonical HTTPS endpoint and read the access token from the same
- * preferences store used by the existing authentication repository.
+ * Keep one canonical HTTPS endpoint and read the access token from the Keystore-backed encrypted session store.
  */
 object ApiConfig {
     const val CLOUD_BASE_URL = "https://ais-dev-byrih4kpeyzpyp7htmlzlu-607559042008.asia-east1.run.app/"
