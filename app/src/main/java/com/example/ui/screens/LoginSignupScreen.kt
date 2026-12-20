@@ -48,7 +48,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.data.AppContainer
+import com.example.security.GoogleSignInHelper
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -271,14 +273,22 @@ var passwordInput by remember { mutableStateOf("") }
               hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
 
               coroutineScope.launch {
-                delay(1200)
-                val success = authRepo.loginWithGoogle("google_mock_id_token")
-                isAuthenticating = false
-                if (success) {
-                  triggerSuccessfulFlow()
-                } else {
+                try {
+                  val idToken = GoogleSignInHelper.getIdToken(context, BuildConfig.GOOGLE_CLIENT_ID)
+                  val success = authRepo.loginWithGoogle(idToken)
+                  if (success) {
+                    triggerSuccessfulFlow()
+                  } else {
+                    companionAnimState = CompanionAnimState.Idle
+                    authErrorMessage = "Google sign-in could not be verified. Please try again."
+                  }
+                } catch (error: Exception) {
                   companionAnimState = CompanionAnimState.Idle
-                  authErrorMessage = "Failed to launch Google authenticated framework."
+                  authErrorMessage = error.message
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Google sign-in was cancelled or is temporarily unavailable."
+                } finally {
+                  isAuthenticating = false
                 }
               }
             },
