@@ -753,6 +753,7 @@ async function startServer() {
         emotion: 'SUPPORTIVE',
         confidence: crisisCheck.confidence,
         is_crisis: true,
+        ...(incognito ? { incognito: true } : {}),
         resources: crisisCheck.resources
       });
     }
