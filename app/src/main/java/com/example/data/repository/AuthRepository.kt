@@ -134,7 +134,7 @@ class AuthRepository(
   }
 
   suspend fun logout() = withContext(Dispatchers.IO) {
-    SecureStorage.clearTokens()
+    SecureStorage.clearAll()
     context.getSharedPreferences("soultalk_secure_prefs", Context.MODE_PRIVATE)
       .edit().remove("is_logged_in").apply()
     companionDao.clearUsers()
