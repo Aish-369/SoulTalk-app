@@ -381,6 +381,7 @@ fun SoulTalkCompanionChatScreen(
               onCheckedChange = { enabled ->
                 // Invalidate pending normal-mode responses synchronously, before recomposition.
                 screenRequestGeneration += 1
+                isThinking = false
                 incognitoMode = enabled
                 chatMessages = emptyList()
                 detectedEmotionState = "neutral"
