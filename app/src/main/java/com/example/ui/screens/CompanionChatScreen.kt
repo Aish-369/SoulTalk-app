@@ -135,15 +135,17 @@ fun SoulTalkCompanionChatScreen(
       }
     }
 
-    // Load Chat Context (character personality & preferences)
-    try {
-      val ctx = companionRepo.getChatContext()
-      companionName = ctx.companion_name
-      companionType = ctx.companion_type
-      personalityType = ctx.personality_type
-      emotionalTrends = ctx.recent_emotional_trends
-    } catch (e: Exception) {
-      Log.w("ChatScreen", "Context load fallback: ${e.localizedMessage}")
+    // Incognito sessions must not request or hydrate account-linked emotional context.
+    if (!incognitoMode) {
+      try {
+        val ctx = companionRepo.getChatContext()
+        companionName = ctx.companion_name
+        companionType = ctx.companion_type
+        personalityType = ctx.personality_type
+        emotionalTrends = ctx.recent_emotional_trends
+      } catch (e: Exception) {
+        Log.w("ChatScreen", "Context load fallback: ${e.javaClass.simpleName}")
+      }
     }
 
     // Load message history from repository
@@ -348,8 +350,15 @@ fun SoulTalkCompanionChatScreen(
               onCheckedChange = { enabled ->
                 incognitoMode = enabled
                 chatMessages = emptyList()
+                detectedEmotionState = "neutral"
                 stopVoice()
-                if (!enabled) {
+                if (enabled) {
+                  // Drop account-derived context from the active screen immediately.
+                  companionName = "Wolfie"
+                  companionType = "wolfie"
+                  personalityType = "Emotionally Intelligent, Wise, Compassionate"
+                  emotionalTrends = listOf("neutral")
+                } else {
                   coroutineScope.launch {
                     runCatching { companionRepo.getChatHistory() }
                       .onSuccess { chatMessages = it }
