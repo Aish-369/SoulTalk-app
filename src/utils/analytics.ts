@@ -1,10 +1,7 @@
 /**
- * SoulTalk Privacy-First Product Analytics & Retention Engine
- * 
- * Strict Privacy Guarantees:
- * - NO personal identifiable information (PII) is tracked.
- * - NO raw conversational text or private journal contents are logged.
- * - All tracking events use ephemeral/pseudonymous IDs.
+ * Product analytics client.
+ * Only event names are sent to the server; identifiers and event properties
+ * are intentionally not persisted or transmitted.
  */
 
 export type AnalyticsEventType =
@@ -28,15 +25,6 @@ export type AnalyticsEventType =
   | 'api_failure'
   | 'subscription_conversion';
 
-export interface AnalyticsEvent {
-  eventId: string;
-  eventType: AnalyticsEventType;
-  anonymousUserId: string;
-  sessionId: string;
-  timestamp: number;
-  properties?: Record<string, string | number | boolean | undefined>;
-}
-
 export interface AnalyticsAggregateMetrics {
   totalInstalls: number;
   firstAppOpens: number;
@@ -47,82 +35,59 @@ export interface AnalyticsAggregateMetrics {
   totalMessagesSent: number;
   totalSessions: number;
   averageMessagesPerSession: number;
-  averageSessionDurationSec: number;
-  retention1DayPct: number;
-  retention7DayPct: number;
-  retention30DayPct: number;
+  averageSessionDurationSec: number | null;
+  retention1DayPct: number | null;
+  retention7DayPct: number | null;
+  retention30DayPct: number | null;
   voiceUsageCount: number;
   moodFeatureUsageCount: number;
   chatAbandonmentCount: number;
   totalCrashes: number;
-  crashRatePct: number;
+  crashRatePct: number | null;
   apiFailureCount: number;
-  apiSuccessRatePct: number;
+  apiSuccessRatePct: number | null;
   subscriptionConversions: number;
   featureUsageBreakdown: Record<string, number>;
 }
 
 const STORAGE_KEYS = {
-  ANON_ID: 'soultalk_anon_user_id',
   INSTALL_TIME: 'soultalk_install_timestamp',
-  SESSION_ID: 'soultalk_current_session_id',
-  SESSION_START: 'soultalk_session_start_time',
   SESSION_MSG_COUNT: 'soultalk_session_msg_count',
   FIRST_CONV_RECORDED: 'soultalk_first_conv_done',
   FIRST_AI_RECORDED: 'soultalk_first_ai_done',
   ONBOARDING_DONE: 'soultalk_onboarding_analytics_done',
   RETENTION_1D: 'soultalk_ret_1d_done',
   RETENTION_7D: 'soultalk_ret_7d_done',
-  RETENTION_30D: 'soultalk_ret_30d_done',
-  LOCAL_EVENTS_BUFFER: 'soultalk_local_analytics_buffer'
+  RETENTION_30D: 'soultalk_ret_30d_done'
 };
 
 class AnalyticsManager {
-  private anonymousUserId: string;
-  private sessionId: string;
-  private sessionStartTime: number;
   private messageCountInSession: number = 0;
-  private eventQueue: AnalyticsEvent[] = [];
   private isFlushing: boolean = false;
+  private eventQueue: AnalyticsEventType[] = [];
 
   constructor() {
-    this.anonymousUserId = this.getOrCreateAnonymousId();
-    this.sessionId = this.generateId('sess');
-    this.sessionStartTime = Date.now();
     this.initSession();
   }
 
-  private generateId(prefix: string): string {
-    return `${prefix}_${Math.random().toString(36).substring(2, 9)}_${Date.now().toString(36)}`;
-  }
-
-  private getOrCreateAnonymousId(): string {
-    let id = localStorage.getItem(STORAGE_KEYS.ANON_ID);
-    if (!id) {
-      id = this.generateId('anon');
-      localStorage.setItem(STORAGE_KEYS.ANON_ID, id);
-    }
-    return id;
-  }
-
   public initSession() {
-    this.sessionId = this.generateId('sess');
-    this.sessionStartTime = Date.now();
     this.messageCountInSession = 0;
+
+    // Remove legacy client-side analytics identifiers and buffered event payloads.
+    for (const key of ['soultalk_anon_user_id', 'soultalk_current_session_id', 'soultalk_local_analytics_buffer', 'soultalk_session_start_time', 'soultalk_session_msg_count']) {
+      localStorage.removeItem(key);
+    }
 
     // Check Install & First Open
     const installTime = localStorage.getItem(STORAGE_KEYS.INSTALL_TIME);
     if (!installTime) {
       const now = Date.now();
       localStorage.setItem(STORAGE_KEYS.INSTALL_TIME, now.toString());
-      this.track('install', { source: 'organic_web_pwa' });
-      this.track('first_app_open', { timestamp: now });
+      this.track('install');
+      this.track('first_app_open');
     }
 
-    this.track('session_start', {
-      deviceCategory: window.innerWidth < 768 ? 'mobile' : 'desktop',
-      screenResolution: `${window.innerWidth}x${window.innerHeight}`
-    });
+    this.track('session_start');
 
     this.checkRetentionMilestones();
 
@@ -163,55 +128,29 @@ class AnalyticsManager {
   /**
    * Main tracking method (Privacy-Guaranteed)
    */
-  public track(eventType: AnalyticsEventType, properties?: Record<string, string | number | boolean | undefined>) {
-    const event: AnalyticsEvent = {
-      eventId: this.generateId('evt'),
-      eventType,
-      anonymousUserId: this.anonymousUserId,
-      sessionId: this.sessionId,
-      timestamp: Date.now(),
-      properties: properties || {}
-    };
-
-    // Store in local buffer
-    this.eventQueue.push(event);
-    this.saveToLocalBuffer(event);
-
-    // Trigger async non-blocking flush
-    this.flush();
-  }
-
-  private saveToLocalBuffer(event: AnalyticsEvent) {
-    try {
-      const existingStr = localStorage.getItem(STORAGE_KEYS.LOCAL_EVENTS_BUFFER);
-      const list: AnalyticsEvent[] = existingStr ? JSON.parse(existingStr) : [];
-      list.push(event);
-      // Keep last 100 events in local storage
-      if (list.length > 100) list.shift();
-      localStorage.setItem(STORAGE_KEYS.LOCAL_EVENTS_BUFFER, JSON.stringify(list));
-    } catch {
-      // Storage quota or privacy sandbox fallback
-    }
+  public track(eventType: AnalyticsEventType, _properties?: Record<string, string | number | boolean | undefined>) {
+    // Retain only the allowlisted event name in volatile memory.
+    this.eventQueue.push(eventType);
+    void this.flush();
   }
 
   public async flush() {
     if (this.isFlushing || this.eventQueue.length === 0) return;
     this.isFlushing = true;
-
-    const batch = [...this.eventQueue];
-    this.eventQueue = [];
-
+    const batch = this.eventQueue.splice(0, 100);
     try {
-      await fetch('/api/analytics/track', {
+      // Only allowlisted event names leave the client; no IDs, timestamps, or properties.
+      const response = await fetch('/api/analytics/track', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ events: batch })
+        body: JSON.stringify({ events: batch.map(eventType => ({ eventType })) })
       });
+      if (!response.ok) throw new Error('Analytics request failed');
     } catch {
-      // Re-queue on network failure
-      this.eventQueue.unshift(...batch);
+      // Best-effort telemetry: drop failed batches rather than persist identifiers or metadata.
     } finally {
       this.isFlushing = false;
+      if (this.eventQueue.length > 0) void this.flush();
     }
   }
 
@@ -241,16 +180,15 @@ class AnalyticsManager {
     }
   }
 
-  public trackSuccessfulAiResponse(latencyMs: number, ragExemplarsCount: number, emotion: string) {
+  public trackSuccessfulAiResponse(latencyMs: number, ragExemplarsCount: number, _emotion: string) {
     if (!localStorage.getItem(STORAGE_KEYS.FIRST_AI_RECORDED)) {
       localStorage.setItem(STORAGE_KEYS.FIRST_AI_RECORDED, 'true');
-      this.track('first_ai_response', { latencyMs, emotion });
+      this.track('first_ai_response', { latencyBucketMs: latencyMs < 1000 ? '<1s' : latencyMs < 3000 ? '1-3s' : '>3s' });
     }
     this.track('feature_usage', {
       feature: 'ai_response_generation',
       latencyBucketMs: latencyMs < 1000 ? '<1s' : latencyMs < 3000 ? '1-3s' : '>3s',
       ragExemplarsCount,
-      emotion
     });
   }
 
@@ -262,8 +200,8 @@ class AnalyticsManager {
     this.track('voice_usage', { mode, durationSec });
   }
 
-  public trackMoodFeatureUsage(action: 'log_entry' | 'weather_view' | 'trend_explore', mood?: string) {
-    this.track('mood_feature_usage', { action, mood: mood || 'unknown' });
+  public trackMoodFeatureUsage(action: 'log_entry' | 'weather_view' | 'trend_explore', _mood?: string) {
+    this.track('mood_feature_usage', { action });
   }
 
   public trackChatAbandonment(typedChars: number) {
@@ -272,15 +210,12 @@ class AnalyticsManager {
     }
   }
 
-  public trackApiFailure(endpoint: string, statusCode: number, reason: string) {
-    this.track('api_failure', { endpoint, statusCode, reason });
+  public trackApiFailure(_endpoint: string, statusCode: number, _reason: string) {
+    this.track('api_failure', { statusCode });
   }
 
-  public trackCrash(errorMsg: string, file?: string) {
-    this.track('crash_rate', {
-      errorSnippet: errorMsg.substring(0, 100),
-      file: file ? file.split('/').pop() : 'unknown'
-    });
+  public trackCrash(_errorMsg: string, _file?: string) {
+    this.track('crash_rate');
   }
 
   public trackSubscriptionConversion(tier: 'free_sanctuary' | 'pro_serenity' | 'lifetime_guardian', price: number) {
@@ -288,11 +223,7 @@ class AnalyticsManager {
   }
 
   public endSession() {
-    const durationSec = Math.floor((Date.now() - this.sessionStartTime) / 1000);
-    this.track('session_end', {
-      durationSec,
-      totalMessages: this.messageCountInSession
-    });
+    this.track('session_end');
     this.flush();
   }
 }

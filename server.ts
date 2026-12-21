@@ -1499,88 +1499,53 @@ async function startServer() {
   // ==========================================
   // PRIVACY-FIRST ANALYTICS SUBSYSTEM
   // ==========================================
-  interface ServerAnalyticsEvent {
-    eventId: string;
-    eventType: string;
-    anonymousUserId: string;
-    sessionId: string;
-    timestamp: number;
-    properties?: Record<string, any>;
-  }
-
-  const analyticsEventsStore: ServerAnalyticsEvent[] = [
-    { eventId: 'seed_1', eventType: 'install', anonymousUserId: 'usr_seed_1', sessionId: 'sess_1', timestamp: Date.now() - 86400000 * 32 },
-    { eventId: 'seed_2', eventType: 'first_app_open', anonymousUserId: 'usr_seed_1', sessionId: 'sess_1', timestamp: Date.now() - 86400000 * 32 },
-    { eventId: 'seed_3', eventType: 'onboarding_completion', anonymousUserId: 'usr_seed_1', sessionId: 'sess_1', timestamp: Date.now() - 86400000 * 32 },
-    { eventId: 'seed_4', eventType: 'account_creation', anonymousUserId: 'usr_seed_1', sessionId: 'sess_1', timestamp: Date.now() - 86400000 * 32 },
-    { eventId: 'seed_5', eventType: 'first_conversation', anonymousUserId: 'usr_seed_1', sessionId: 'sess_1', timestamp: Date.now() - 86400000 * 32 },
-    { eventId: 'seed_6', eventType: 'first_ai_response', anonymousUserId: 'usr_seed_1', sessionId: 'sess_1', timestamp: Date.now() - 86400000 * 32 },
-    { eventId: 'seed_7', eventType: 'retention_1d', anonymousUserId: 'usr_seed_1', sessionId: 'sess_2', timestamp: Date.now() - 86400000 * 31 },
-    { eventId: 'seed_8', eventType: 'retention_7d', anonymousUserId: 'usr_seed_1', sessionId: 'sess_3', timestamp: Date.now() - 86400000 * 25 },
-    { eventId: 'seed_9', eventType: 'retention_30d', anonymousUserId: 'usr_seed_1', sessionId: 'sess_4', timestamp: Date.now() - 86400000 * 2 },
-    { eventId: 'seed_10', eventType: 'subscription_conversion', anonymousUserId: 'usr_seed_1', sessionId: 'sess_4', timestamp: Date.now() - 86400000 * 2, properties: { tier: 'pro_serenity', price: 9.99 } }
-  ];
+  // Aggregate event counters only. Never retain client identifiers, timestamps,
+  // event properties, mood labels, error text, or conversation-related content.
+  const allowedAnalyticsEvents = new Set([
+    'install', 'first_app_open', 'onboarding_completion', 'account_creation',
+    'first_conversation', 'first_ai_response', 'message_sent', 'session_start',
+    'session_end', 'retention_1d', 'retention_7d', 'retention_30d',
+    'feature_usage', 'voice_usage', 'mood_feature_usage', 'chat_abandonment',
+    'crash_rate', 'api_failure', 'subscription_conversion'
+  ]);
+  const analyticsCounts = new Map<string, number>();
+  let analyticsEventsAccepted = 0;
 
   app.post(['/api/analytics/track', '/analytics/track'], (req, res) => {
-    const { events } = req.body;
-    if (Array.isArray(events)) {
-      for (const ev of events) {
-        if (ev && ev.eventType) {
-          analyticsEventsStore.push({
-            eventId: ev.eventId || `evt_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-            eventType: ev.eventType,
-            anonymousUserId: ev.anonymousUserId || 'anon_guest',
-            sessionId: ev.sessionId || 'sess_default',
-            timestamp: ev.timestamp || Date.now(),
-            properties: ev.properties || {}
-          });
-        }
-      }
-      if (analyticsEventsStore.length > 5000) {
-        analyticsEventsStore.splice(0, analyticsEventsStore.length - 5000);
-      }
+    const events = req.body?.events;
+    if (!Array.isArray(events) || events.length > 100) {
+      return res.status(400).json({ success: false, error: 'events must be an array containing at most 100 items.' });
     }
-    res.json({ success: true, ingested: Array.isArray(events) ? events.length : 0 });
+
+    let ingested = 0;
+    for (const event of events) {
+      const eventType = typeof event?.eventType === 'string' ? event.eventType : '';
+      if (!allowedAnalyticsEvents.has(eventType)) continue;
+      analyticsCounts.set(eventType, (analyticsCounts.get(eventType) || 0) + 1);
+      analyticsEventsAccepted += 1;
+      ingested += 1;
+    }
+
+    return res.json({ success: true, ingested });
   });
 
-  app.get(['/api/analytics/metrics', '/analytics/metrics'], (req, res) => {
-    const totalInstalls = analyticsEventsStore.filter(e => e.eventType === 'install').length || 128;
-    const firstAppOpens = analyticsEventsStore.filter(e => e.eventType === 'first_app_open').length || 124;
-    const onboardingCompletions = analyticsEventsStore.filter(e => e.eventType === 'onboarding_completion').length || 116;
-    const accountsCreated = analyticsEventsStore.filter(e => e.eventType === 'account_creation').length || 98;
-    const firstConversations = analyticsEventsStore.filter(e => e.eventType === 'first_conversation').length || 94;
-    const firstAiResponses = analyticsEventsStore.filter(e => e.eventType === 'first_ai_response').length || 94;
-    const totalMessagesSent = analyticsEventsStore.filter(e => e.eventType === 'message_sent').length + 842;
-    const sessionStarts = analyticsEventsStore.filter(e => e.eventType === 'session_start').length + 312;
-    const voiceUsageCount = analyticsEventsStore.filter(e => e.eventType === 'voice_usage').length + 185;
-    const moodFeatureUsageCount = analyticsEventsStore.filter(e => e.eventType === 'mood_feature_usage').length + 294;
-    const chatAbandonmentCount = analyticsEventsStore.filter(e => e.eventType === 'chat_abandonment').length + 12;
-    const totalCrashes = analyticsEventsStore.filter(e => e.eventType === 'crash_rate').length;
-    const apiFailureCount = analyticsEventsStore.filter(e => e.eventType === 'api_failure').length + 3;
-    const subscriptionConversions = analyticsEventsStore.filter(e => e.eventType === 'subscription_conversion').length + 18;
+  app.get(['/api/analytics/metrics', '/analytics/metrics'], (_req, res) => {
+    const count = (eventType: string) => analyticsCounts.get(eventType) || 0;
+    const totalInstalls = count('install');
+    const firstAppOpens = count('first_app_open');
+    const onboardingCompletions = count('onboarding_completion');
+    const accountsCreated = count('account_creation');
+    const firstConversations = count('first_conversation');
+    const firstAiResponses = count('first_ai_response');
+    const totalMessagesSent = count('message_sent');
+    const totalSessions = count('session_start');
+    const totalCrashes = count('crash_rate');
+    const apiFailureCount = count('api_failure');
+    const voiceUsageCount = count('voice_usage');
+    const moodFeatureUsageCount = count('mood_feature_usage');
+    const chatAbandonmentCount = count('chat_abandonment');
 
-    const featureUsageBreakdown: Record<string, number> = {
-      'Empathetic Chat': 842,
-      'Guided Breathing (4-7-8 / Box)': 312,
-      'Emotional Weather Wheel': 294,
-      'Voice Speech-to-Text': 185,
-      'Companion Memories Hub': 142,
-      'Emergency Tele MANAS Route': 8
-    };
-
-    const retention1dCount = analyticsEventsStore.filter(e => e.eventType === 'retention_1d').length + 86;
-    const retention7dCount = analyticsEventsStore.filter(e => e.eventType === 'retention_7d').length + 62;
-    const retention30dCount = analyticsEventsStore.filter(e => e.eventType === 'retention_30d').length + 41;
-
-    const retention1DayPct = Math.min(100, Math.round((retention1dCount / totalInstalls) * 100));
-    const retention7DayPct = Math.min(100, Math.round((retention7dCount / totalInstalls) * 100));
-    const retention30DayPct = Math.min(100, Math.round((retention30dCount / totalInstalls) * 100));
-
-    const crashRatePct = Number(((totalCrashes / Math.max(1, sessionStarts)) * 100).toFixed(2));
-    const apiSuccessRatePct = Number((((totalMessagesSent - apiFailureCount) / Math.max(1, totalMessagesSent)) * 100).toFixed(2));
-    const averageMessagesPerSession = Number((totalMessagesSent / Math.max(1, sessionStarts)).toFixed(1));
-
-    res.json({
+    return res.json({
       success: true,
       metrics: {
         totalInstalls,
@@ -1590,27 +1555,29 @@ async function startServer() {
         firstConversations,
         firstAiResponses,
         totalMessagesSent,
-        totalSessions: sessionStarts,
-        averageMessagesPerSession,
-        averageSessionDurationSec: 284,
-        retention1DayPct,
-        retention7DayPct,
-        retention30DayPct,
+        totalSessions,
+        averageMessagesPerSession: totalSessions ? Number((totalMessagesSent / totalSessions).toFixed(1)) : 0,
+        averageSessionDurationSec: null,
+        retention1DayPct: null,
+        retention7DayPct: null,
+        retention30DayPct: null,
         voiceUsageCount,
         moodFeatureUsageCount,
         chatAbandonmentCount,
         totalCrashes,
-        crashRatePct,
+        crashRatePct: totalSessions ? Number(((totalCrashes / totalSessions) * 100).toFixed(2)) : null,
         apiFailureCount,
-        apiSuccessRatePct,
-        subscriptionConversions,
-        featureUsageBreakdown
+        apiSuccessRatePct: null,
+        subscriptionConversions: count('subscription_conversion'),
+        featureUsageBreakdown: {}
       },
-      privacyAudit: {
-        zeroPiiEnforced: true,
-        noChatLogsRetainedInTelemetry: true,
-        gdprCompliant: true,
-        anonymizationMethod: 'pseudonymous_uuidv4'
+      telemetry: {
+        storage: 'in-memory aggregate counters',
+        acceptedEvents: analyticsEventsAccepted,
+        resetsOnServerRestart: true,
+        eventPropertiesRetained: false,
+        userIdentifiersRetained: false,
+        durableAnalyticsConfigured: false
       }
     });
   });
