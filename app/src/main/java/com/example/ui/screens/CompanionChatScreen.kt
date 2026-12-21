@@ -353,6 +353,9 @@ fun SoulTalkCompanionChatScreen(
                 detectedEmotionState = "neutral"
                 stopVoice()
                 if (enabled) {
+                  // Incognito must not leave a persistent journal action open.
+                  showJournalOverlay = false
+                  journalSuccessMsg = ""
                   // Drop account-derived context from the active screen immediately.
                   companionName = "Wolfie"
                   companionType = "wolfie"
@@ -556,7 +559,9 @@ fun SoulTalkCompanionChatScreen(
             modifier = Modifier
               .weight(1f)
               .height(46.dp)
-              .clickable { showJournalOverlay = true }
+              .clickable(enabled = !incognitoMode) {
+                if (!incognitoMode) showJournalOverlay = true
+              }
               .testTag("action_journal"),
             colors = CardDefaults.cardColors(containerColor = LavenderGlow),
             shape = RoundedCornerShape(16.dp)
