@@ -50,7 +50,9 @@ import com.example.ui.components.WolfieThreeDCharacter
 import com.example.ui.components.WolfieEmotion
 import com.example.ui.components.WolfieSize
 import androidx.compose.foundation.BorderStroke
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.*
 
@@ -106,7 +108,10 @@ fun SoulTalkCompanionChatScreen(
   // Automatic scrolling handle
   val lazyListState = rememberLazyListState()
 
-  // Initialize Kotlin Native Voice Text To Speech Engine
+  // Invalidates account-context/history responses as soon as the privacy mode changes.
+  var screenRequestGeneration by remember { mutableIntStateOf(0) }
+
+  // Initialize Kotlin Native Voice Text To Speech Engine independently of chat loading.
   LaunchedEffect(Unit) {
     tts = TextToSpeech(context) { status ->
       if (status != TextToSpeech.ERROR) {
@@ -134,31 +139,49 @@ fun SoulTalkCompanionChatScreen(
         })
       }
     }
+  }
 
-    // Incognito sessions must not request or hydrate account-linked emotional context.
-    if (!incognitoMode) {
-      try {
-        val ctx = companionRepo.getChatContext()
+  // A mode change cancels the previous effect and invalidates any response already in flight.
+  LaunchedEffect(incognitoMode) {
+    val requestGeneration = screenRequestGeneration
+    if (incognitoMode) {
+      chatMessages = emptyList()
+      detectedEmotionState = "neutral"
+      companionName = "Wolfie"
+      companionType = "wolfie"
+      personalityType = "Emotionally Intelligent, Wise, Compassionate"
+      emotionalTrends = listOf("neutral")
+      isLoadingHistory = false
+      return@LaunchedEffect
+    }
+
+    isLoadingHistory = true
+    try {
+      val ctx = companionRepo.getChatContext()
+      currentCoroutineContext().ensureActive()
+      if (requestGeneration == screenRequestGeneration && !incognitoMode) {
         companionName = ctx.companion_name
         companionType = ctx.companion_type
         personalityType = ctx.personality_type
         emotionalTrends = ctx.recent_emotional_trends
-      } catch (e: Exception) {
-        Log.w("ChatScreen", "Context load fallback: ${e.javaClass.simpleName}")
       }
-    }
 
-    // Load message history from repository
-    try {
-      val history = if (incognitoMode) emptyList() else companionRepo.getChatHistory()
-      chatMessages = history
-      if (history.isNotEmpty()) {
-        detectedEmotionState = history.last().emotion ?: "neutral"
+      val history = companionRepo.getChatHistory()
+      currentCoroutineContext().ensureActive()
+      if (requestGeneration == screenRequestGeneration && !incognitoMode) {
+        chatMessages = history
+        detectedEmotionState = history.lastOrNull()?.emotion ?: "neutral"
       }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
     } catch (e: Exception) {
-      Log.w("ChatScreen", "History load fallback: ${e.localizedMessage}")
+      if (requestGeneration == screenRequestGeneration && !incognitoMode) {
+        Log.w("ChatScreen", "Account context/history load failed: ${e.javaClass.simpleName}")
+      }
     } finally {
-      isLoadingHistory = false
+      if (requestGeneration == screenRequestGeneration) {
+        isLoadingHistory = false
+      }
     }
   }
 
@@ -212,9 +235,12 @@ fun SoulTalkCompanionChatScreen(
     isThinking = true
 
     // 2. Perform background dispatch
+    val requestGeneration = screenRequestGeneration
+    val requestIncognitoMode = incognitoMode
     coroutineScope.launch {
       try {
-        val sendResponse = companionRepo.sendChatMessage(cleanMsg, incognito = incognitoMode)
+        val sendResponse = companionRepo.sendChatMessage(cleanMsg, incognito = requestIncognitoMode)
+        if (requestGeneration != screenRequestGeneration || requestIncognitoMode != incognitoMode) return@launch
         
         // 3. Append helper companion reply inside the state
         val companionReply = ChatMessageDto(
@@ -230,7 +256,10 @@ fun SoulTalkCompanionChatScreen(
         // 4. Automatically trigger warm text-to-speech reading response
         speakText(sendResponse.reply)
 
+      } catch (err: kotlinx.coroutines.CancellationException) {
+        throw err
       } catch (err: Exception) {
+        if (requestGeneration != screenRequestGeneration || requestIncognitoMode != incognitoMode) return@launch
         Log.w("ChatScreen", "Chat request failed: ${err.javaClass.simpleName}")
         chatMessages = chatMessages + ChatMessageDto(
           id = (10000..99999).random(),
@@ -240,7 +269,9 @@ fun SoulTalkCompanionChatScreen(
           created_at = System.currentTimeMillis()
         )
       } finally {
-        isThinking = false
+        if (requestGeneration == screenRequestGeneration && requestIncognitoMode == incognitoMode) {
+          isThinking = false
+        }
       }
     }
   }
@@ -348,6 +379,8 @@ fun SoulTalkCompanionChatScreen(
             Switch(
               checked = incognitoMode,
               onCheckedChange = { enabled ->
+                // Invalidate pending normal-mode responses synchronously, before recomposition.
+                screenRequestGeneration += 1
                 incognitoMode = enabled
                 chatMessages = emptyList()
                 detectedEmotionState = "neutral"
