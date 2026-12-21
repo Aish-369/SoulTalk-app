@@ -395,13 +395,8 @@ fun SoulTalkCompanionChatScreen(
                   companionType = "wolfie"
                   personalityType = "Emotionally Intelligent, Wise, Compassionate"
                   emotionalTrends = listOf("neutral")
-                } else {
-                  coroutineScope.launch {
-                    runCatching { companionRepo.getChatHistory() }
-                      .onSuccess { chatMessages = it }
-                      .onFailure { Log.w("ChatScreen", "History reload failed: ${it.javaClass.simpleName}") }
-                  }
                 }
+
               },
               modifier = Modifier.testTag("incognito_mode_switch")
             )
