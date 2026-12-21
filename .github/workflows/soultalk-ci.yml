@@ -44,7 +44,7 @@ jobs:
         with:
           api-level: 30
           target: google_apis
-          arch: x86
+          arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 600
           disable-animations: true
