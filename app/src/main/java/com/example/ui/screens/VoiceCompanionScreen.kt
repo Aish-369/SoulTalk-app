@@ -121,7 +121,6 @@ fun SoulTalkVoiceCompanionScreen(
   // Voice Recording / STT States
   var recordingState by remember { mutableStateOf(WhisperState.IDLE) }
   var isRecordingPaused by remember { mutableStateOf(false) }
-  var isAudioPlayingMemoryId by remember { mutableStateOf<Int?>(null) }
   var progressRmsDecibels by remember { mutableStateOf(0f) }
 
   // Transcripts
@@ -393,7 +392,6 @@ fun SoulTalkVoiceCompanionScreen(
       finalResult?.let { res ->
         val entity = VoiceMemoryEntity(
           user_id = 1,
-          audio_url = "WhisperCorner_${System.currentTimeMillis()}.raw",
           transcript = textToAnalyze,
           emotion = res.emotion,
           confidence = res.confidence,
@@ -1429,37 +1427,12 @@ fun SoulTalkVoiceCompanionScreen(
 
                       Spacer(modifier = Modifier.height(10.dp))
 
-                      // Control flow row: Play replay soundwaves visualizer, Export Summary share, Permanent delete
+                      // Available actions: export the real transcript/reflection or delete the saved record
                       Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                       ) {
-                        // Replay trigger button
-                        Row(
-                          modifier = Modifier
-                            .clickable {
-                              isAudioPlayingMemoryId = if (isAudioPlayingMemoryId == valRecord.id) null else valRecord.id
-                            }
-                            .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                          verticalAlignment = Alignment.CenterVertically
-                        ) {
-                          Icon(
-                            imageVector = if (isAudioPlayingMemoryId == valRecord.id) Icons.Default.Refresh else Icons.Default.PlayArrow,
-                            contentDescription = "Simulated replay button",
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp)
-                          )
-                          Spacer(modifier = Modifier.width(4.dp))
-                          Text(
-                            text = if (isAudioPlayingMemoryId == valRecord.id) "Playing hum..." else "Replay audio",
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            fontFamily = PoppinsFamily
-                          )
-                        }
-
                         // Shared actions: Export text transcript to system clipboard + secure permanent Delete
                         Row(verticalAlignment = Alignment.CenterVertically) {
                           IconButton(
@@ -1504,30 +1477,6 @@ fun SoulTalkVoiceCompanionScreen(
                         }
                       }
 
-                      // Replay waveform animated sequence
-                      if (isAudioPlayingMemoryId == valRecord.id) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Canvas(
-                          modifier = Modifier
-                            .fillMaxWidth()
-                            .height(16.dp)
-                        ) {
-                          val w = size.width
-                          val hMax = size.height
-                          val count = 24
-                          for (i in 0 until count) {
-                            val f = i.toFloat() / count
-                            val xPos = w * f
-                            val tickAmp = (4f + 8f * sin((environmentTime * 0.15 + i).toFloat())).coerceIn(2f, hMax)
-                            drawLine(
-                              color = Color(0xFFC084FC),
-                              start = Offset(xPos, (hMax - tickAmp) / 2f),
-                              end = Offset(xPos, (hMax + tickAmp) / 2f),
-                              strokeWidth = 2.dp.toPx()
-                            )
-                          }
-                        }
-                      }
                     }
                   }
                 }
