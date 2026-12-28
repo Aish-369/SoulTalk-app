@@ -12,6 +12,7 @@ import { searchPgvectorRAG, verifyNeonDatabase, getPostgresPool } from './server
 import { checkCrisis, detectEmotionAdvanced, HELPLINE_RESOURCES, CrisisLevel } from './server/safetyEngine';
 import { checkOllamaAvailability, queryOllamaChat } from './server/ollamaClient';
 import { dbService, DbUser } from './server/db';
+import { buildUserInsights } from './server/userInsights';
 import { analyzeEmotionalState } from './server/emotionalStateEngine';
 import { routeConversation } from './server/conversationRouter';
 import { buildSoulTalkSystemPrompt } from './server/responsePolicy';
