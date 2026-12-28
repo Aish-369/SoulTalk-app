@@ -1079,6 +1079,10 @@ async function startServer() {
     const level = Math.floor(breathing.totalXp / 50) + 1;
     const xp = breathing.totalXp % 50;
     const activityCount = moods.length + chats.filter((item) => item.role === 'user').length + voice.length + breathing.totalSessions + memories.length;
+    const todayStart = Math.floor(Date.now() / 86400000) * 86400000;
+    const todayActivityCount = [...moods, ...chats.filter((item) => item.role === 'user'), ...voice, ...memories]
+      .filter((item) => Number(item.created_at) >= todayStart).length
+      + (await dbService.getBreathingHistory(currentUser.id, 100)).filter((item) => Number(item.created_at) >= todayStart).length;
     const stage = level >= 10 ? 'Divine Protector' : level >= 6 ? 'Teen Guardian' : level >= 3 ? 'Adolescent Companion' : 'Baby Companion';
     res.json({
       companion_name: currentUser.companion_name || 'Wolfie',
@@ -1088,7 +1092,7 @@ async function startServer() {
       stage,
       mood: moods[0]?.emotion || moods[0]?.mood || 'Not recorded',
       friendship_level: activityCount === 0 ? 'New companion' : activityCount < 10 ? 'Getting to know each other' : activityCount < 50 ? 'Growing together' : 'Established companion',
-      today_activity: `${activityCount} saved activities`
+      today_activity: todayActivityCount === 0 ? 'No saved activity today' : `${todayActivityCount} saved activities today`
     });
   });
 
