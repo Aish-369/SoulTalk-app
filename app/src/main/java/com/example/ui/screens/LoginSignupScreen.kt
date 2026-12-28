@@ -466,21 +466,7 @@ var passwordInput by remember { mutableStateOf("") }
               modifier = Modifier.padding(start = 4.dp)
             )
 
-            if (!isRegisterMode) {
-              Text(
-                text = "Forgot Password?",
-                fontFamily = PoppinsFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                color = SoftSkyBlue,
-                modifier = Modifier
-                  .clickable {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    authErrorMessage = "A restful password recovery link has been simulated for your device."
-                  }
-                  .padding(end = 4.dp)
-              )
-            }
+
           }
 
           OutlinedTextField(
