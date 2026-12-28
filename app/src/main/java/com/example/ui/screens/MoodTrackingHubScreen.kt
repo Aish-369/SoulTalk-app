@@ -32,7 +32,6 @@ import com.example.data.database.UserEntity
 import com.example.data.repository.CompanionRepository
 import com.example.ui.theme.*
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -54,7 +53,6 @@ fun SoulTalkMoodTrackingHubScreen(
   repository: CompanionRepository,
   onBackClicked: () -> Unit
 ) {
-  val scope = rememberCoroutineScope()
   var uiState by remember { mutableStateOf<MoodHubUiState>(MoodHubUiState.Loading) }
   var selectedCalendarLog by remember { mutableStateOf<MoodLogDto?>(null) }
   var selectedCalendarDateStr by remember { mutableStateOf("") }
