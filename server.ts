@@ -1302,9 +1302,10 @@ async function startServer() {
       .sort((a, b) => b.created_at - a.created_at)
       .slice(0, 100);
 
+    const numericUserId = parseInt(String(userId).replace(/\\D/g, '').slice(-8) || '1', 10);
     return events.map((event, index) => ({
       id: index + 1,
-      user_id: 0,
+      user_id: numericUserId,
       event_type: event.event_type,
       emotion: event.emotion,
       emotion_icon: event.emotion_icon,
@@ -1364,33 +1365,38 @@ async function startServer() {
     ]);
 
     const emotionCounts: Record<string, number> = {};
-    for (const m of moods) {
-      emotionCounts[m.emotion] = (emotionCounts[m.emotion] || 0) + 1;
+    for (const mood of moods) {
+      const emotion = (mood.emotion || mood.mood || '').trim();
+      if (emotion) emotionCounts[emotion] = (emotionCounts[emotion] || 0) + 1;
     }
-    for (const c of chats) {
-      if (c.role === 'user') {
-        emotionCounts[c.emotion] = (emotionCounts[c.emotion] || 0) + 1;
+    for (const chat of chats) {
+      if (chat.role === 'user' && chat.emotion?.trim()) {
+        emotionCounts[chat.emotion] = (emotionCounts[chat.emotion] || 0) + 1;
       }
     }
 
     const topEmotions = Object.entries(emotionCounts)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
-      .map(([e]) => e);
+      .map(([emotion]) => emotion);
 
     const averageScore = moods.length > 0
-      ? Math.round(moods.reduce((acc, m) => acc + (m.score || 50), 0) / moods.length)
+      ? Math.round(moods.reduce((total, mood) => total + Number(mood.score || 0), 0) / moods.length)
       : 0;
+    const userMessageCount = chats.filter((chat) => chat.role === 'user').length;
+    const hasActivity = moods.length > 0 || userMessageCount > 0;
 
     res.json({
       total_entries: moods.length,
       average_score: averageScore,
-      primary_emotion: topEmotions[0] || 'Neutral',
-      emotional_trends: topEmotions.length > 0 ? topEmotions : ["Calm", "Peaceful", "Focused"],
-      stability_score: averageScore || 85,
-      top_emotions: topEmotions.length > 0 ? topEmotions : ["Calm", "Hopeful", "Grateful"],
+      primary_emotion: topEmotions[0] || '',
+      emotional_trends: topEmotions,
+      stability_score: moods.length > 0 ? averageScore : 0,
+      top_emotions: topEmotions,
       total_checkins: moods.length,
-      monthly_summary: `Consistent emotional resilience and healthy boundary development observed throughout ${moods.length} check-ins and reflections.`
+      monthly_summary: hasActivity
+        ? `Based on ${moods.length} saved mood check-ins and ${userMessageCount} user messages. These records describe activity and are not a clinical assessment.`
+        : ''
     });
   });
 
