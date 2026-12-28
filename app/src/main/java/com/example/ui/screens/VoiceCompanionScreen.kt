@@ -346,8 +346,8 @@ fun SoulTalkVoiceCompanionScreen(
             conn.setRequestProperty("Authorization", authHeader)
           }
           conn.doOutput = true
-          conn.connectTimeout = 5000
-          conn.readTimeout = 7000
+          conn.connectTimeout = 10000
+          conn.readTimeout = 45000
 
           val requestJson = JSONObject()
             .put("transcript", textToAnalyze)
