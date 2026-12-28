@@ -62,6 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -120,7 +121,6 @@ fun SoulTalkVoiceCompanionScreen(
   // Voice Recording / STT States
   var recordingState by remember { mutableStateOf(WhisperState.IDLE) }
   var isRecordingPaused by remember { mutableStateOf(false) }
-  var isAudioPlayingMemoryId by remember { mutableStateOf<Int?>(null) }
   var progressRmsDecibels by remember { mutableStateOf(0f) }
 
   // Transcripts
@@ -345,16 +345,14 @@ fun SoulTalkVoiceCompanionScreen(
             conn.setRequestProperty("Authorization", authHeader)
           }
           conn.doOutput = true
-          conn.connectTimeout = 5000
-          conn.readTimeout = 7000
+          conn.connectTimeout = 10000
+          conn.readTimeout = 45000
 
-          val requestJson = """
-            {
-              "transcript": "${textToAnalyze.replace("\"", "\\\"")}",
-              "companion_name": "Wolfie",
-              "language": "mr"
-            }
-          """.trimIndent()
+          val requestJson = JSONObject()
+            .put("transcript", textToAnalyze)
+            .put("companion_name", "Wolfie")
+            .put("language", "mr")
+            .toString()
 
           conn.outputStream.use { os ->
             os.write(requestJson.toByteArray(Charsets.UTF_8))
@@ -373,48 +371,17 @@ fun SoulTalkVoiceCompanionScreen(
         }
       }
 
-      // Safe empathetic cognitive fallback if offline or backend unavailable
+      // Never fabricate an AI reflection when the live backend is unavailable.
       if (finalResult == null) {
-        delay(2200) // Aesthetic delay for calming intelligence spinner
-        val lowerText = textToAnalyze.lowercase()
-        finalResult = when {
-          lowerText.contains("stress") || lowerText.contains("anxious") || lowerText.contains("deadline") || lowerText.contains("exam") || lowerText.contains("heavy") -> {
-            GeminiReflectionResponse(
-              emotion = "Stress",
-              confidence = 91.0,
-              reflection = "I hear the weight you are holding right now. Your responsibilities are demanding, but remember that you are allowed to tackle them one moment at a time. Rest here, you are secure.",
-              themes = listOf("Under Pressure", "Self-Expectations"),
-              action = "5 Minute Breathing Session"
-            )
-          }
-          lowerText.contains("happy") || lowerText.contains("accomplish") || lowerText.contains("succeed") || lowerText.contains("goal") || lowerText.contains("won") -> {
-            GeminiReflectionResponse(
-              emotion = "Growth",
-              confidence = 94.0,
-              reflection = "Celebrating this beautiful spark of joy with you inside the sanctuary. Acknowledging your wins brings deep emotional resilience. Bask in your proud effort!",
-              themes = listOf("Achievement", "Inspiration"),
-              action = "Mood Check-In"
-            )
-          }
-          lowerText.contains("sad") || lowerText.contains("blue") || lowerText.contains("lonely") || lowerText.contains("isolate") -> {
-            GeminiReflectionResponse(
-              emotion = "Sad",
-              confidence = 88.0,
-              reflection = "It is okay to hold space for sorrow. Tears and quiet moments are natural steps to healing. I am sitting in solidarity and support right beside you.",
-              themes = listOf("Loneliness", "Vulnerability"),
-              action = "Journal Prompt"
-            )
-          }
-          else -> {
-            GeminiReflectionResponse(
-              emotion = "Growth",
-              confidence = 85.0,
-              reflection = "Your words speak of soft balance and self-exploration. Stepping into the Whisper Corner shows amazing mindfulness and personal discovery.",
-              themes = listOf("Self-Reflection", "Sanctuary Pause"),
-              action = "Voice Reflection"
-            )
-          }
-        }
+        analysisResult = null
+        isGeneratingAnalysis = false
+        recordingState = WhisperState.IDLE
+        Toast.makeText(
+          context,
+          "Wolfie could not reach the live AI service. Your reflection was not generated or saved. Please try again.",
+          Toast.LENGTH_LONG
+        ).show()
+        return@launch
       }
 
       analysisResult = finalResult
@@ -425,7 +392,6 @@ fun SoulTalkVoiceCompanionScreen(
       finalResult?.let { res ->
         val entity = VoiceMemoryEntity(
           user_id = 1,
-          audio_url = "WhisperCorner_${System.currentTimeMillis()}.raw",
           transcript = textToAnalyze,
           emotion = res.emotion,
           confidence = res.confidence,
@@ -1461,37 +1427,12 @@ fun SoulTalkVoiceCompanionScreen(
 
                       Spacer(modifier = Modifier.height(10.dp))
 
-                      // Control flow row: Play replay soundwaves visualizer, Export Summary share, Permanent delete
+                      // Available actions: export the real transcript/reflection or delete the saved record
                       Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                       ) {
-                        // Replay trigger button
-                        Row(
-                          modifier = Modifier
-                            .clickable {
-                              isAudioPlayingMemoryId = if (isAudioPlayingMemoryId == valRecord.id) null else valRecord.id
-                            }
-                            .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                          verticalAlignment = Alignment.CenterVertically
-                        ) {
-                          Icon(
-                            imageVector = if (isAudioPlayingMemoryId == valRecord.id) Icons.Default.Refresh else Icons.Default.PlayArrow,
-                            contentDescription = "Simulated replay button",
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp)
-                          )
-                          Spacer(modifier = Modifier.width(4.dp))
-                          Text(
-                            text = if (isAudioPlayingMemoryId == valRecord.id) "Playing hum..." else "Replay audio",
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            fontFamily = PoppinsFamily
-                          )
-                        }
-
                         // Shared actions: Export text transcript to system clipboard + secure permanent Delete
                         Row(verticalAlignment = Alignment.CenterVertically) {
                           IconButton(
@@ -1536,30 +1477,6 @@ fun SoulTalkVoiceCompanionScreen(
                         }
                       }
 
-                      // Replay waveform animated sequence
-                      if (isAudioPlayingMemoryId == valRecord.id) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Canvas(
-                          modifier = Modifier
-                            .fillMaxWidth()
-                            .height(16.dp)
-                        ) {
-                          val w = size.width
-                          val hMax = size.height
-                          val count = 24
-                          for (i in 0 until count) {
-                            val f = i.toFloat() / count
-                            val xPos = w * f
-                            val tickAmp = (4f + 8f * sin((environmentTime * 0.15 + i).toFloat())).coerceIn(2f, hMax)
-                            drawLine(
-                              color = Color(0xFFC084FC),
-                              start = Offset(xPos, (hMax - tickAmp) / 2f),
-                              end = Offset(xPos, (hMax + tickAmp) / 2f),
-                              strokeWidth = 2.dp.toPx()
-                            )
-                          }
-                        }
-                      }
                     }
                   }
                 }

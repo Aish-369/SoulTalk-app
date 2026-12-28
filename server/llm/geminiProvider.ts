@@ -6,13 +6,20 @@ export class GeminiLLMProvider implements LLMProvider {
   private ai: GoogleGenAI | null = null;
   private candidateModels: string[];
 
-  constructor(preferredModel: string = 'gemini-3-flash-preview') {
-    this.candidateModels = [
+  constructor(
+    preferredModel: string = (
+      process.env.GEMINI_MODEL?.trim() && !/^NOT_CONFIGURED$/i.test(process.env.GEMINI_MODEL.trim())
+        ? process.env.GEMINI_MODEL.trim()
+        : 'gemini-3.5-flash-lite'
+    )
+  ) {
+    // Prefer the current lightweight model for the free-tier use case, then
+    // fall back to current stable Flash models. Avoid retired preview aliases.
+    this.candidateModels = [...new Set([
       preferredModel,
-      'gemini-3.1-flash-lite-preview',
-      'gemini-flash-latest',
-      'gemini-3.5-flash'
-    ];
+      'gemini-3.8-flash',
+      'gemini-3.6-flash'
+    ])];
   }
 
   private getClient(): GoogleGenAI | null {
@@ -111,4 +118,4 @@ export class GeminiLLMProvider implements LLMProvider {
   }
 }
 
-export const geminiLLM = new GeminiLLMProvider('gemini-3-flash-preview');
+export const geminiLLM = new GeminiLLMProvider();

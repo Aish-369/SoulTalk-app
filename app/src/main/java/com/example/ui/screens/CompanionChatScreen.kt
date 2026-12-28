@@ -102,8 +102,6 @@ fun SoulTalkCompanionChatScreen(
   // Speech systems
   var tts by remember { mutableStateOf<TextToSpeech?>(null) }
   var isSpeechActive by remember { mutableStateOf(false) }
-  var isListeningState by remember { mutableStateOf(false) }
-  var listeningProgress by remember { mutableStateOf(0f) }
 
   // Automatic scrolling handle
   val lazyListState = rememberLazyListState()
@@ -273,26 +271,6 @@ fun SoulTalkCompanionChatScreen(
           isThinking = false
         }
       }
-    }
-  }
-
-  // Pulse voice systems simulation loop
-  LaunchedEffect(isListeningState) {
-    if (isListeningState) {
-      var direction = 1f
-      while (isListeningState) {
-        listeningProgress += direction * 0.08f
-        if (listeningProgress >= 1f) {
-          listeningProgress = 1f
-          direction = -1f
-        } else if (listeningProgress <= 0.1f) {
-          listeningProgress = 0.1f
-          direction = 1f
-        }
-        delay(40)
-      }
-    } else {
-      listeningProgress = 0f
     }
   }
 
@@ -676,60 +654,6 @@ fun SoulTalkCompanionChatScreen(
               textStyle = MaterialTheme.typography.bodyMedium
             )
 
-            // Voice Button - Microphone system
-            Card(
-              modifier = Modifier
-                .size(52.dp)
-                .clickable(
-                  interactionSource = remember { MutableInteractionSource() },
-                  indication = ripple(),
-                  enabled = true
-                ) {
-                  if (isListeningState) {
-                    isListeningState = false
-                    val simulatedSpeechTexts = listOf(
-                      "I feel so stressed and overwhelmed about tomorrow",
-                      "I am really happy and excited because of my friend",
-                      "I have been feeling lonely and sad all day"
-                    )
-                    submitMessage(simulatedSpeechTexts.random())
-                  } else {
-                    stopVoice()
-                    isListeningState = true
-                  }
-                }
-                .testTag("chat_voice_button"),
-              shape = CircleShape,
-              colors = CardDefaults.cardColors(
-                containerColor = if (isListeningState) SoftLavender else SageGreen.copy(alpha = 0.2f)
-              ),
-              elevation = CardDefaults.cardElevation(
-                defaultElevation = if (isListeningState) 4.dp else 2.dp
-              )
-            ) {
-              Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-              ) {
-                if (isListeningState) {
-                  val scaleFactor = 1f + (listeningProgress * 0.2f)
-                  Box(
-                    modifier = Modifier
-                      .fillMaxSize()
-                      .scale(scaleFactor)
-                      .clip(CircleShape)
-                      .background(SoftLavender.copy(alpha = 0.3f))
-                  )
-                }
-                Icon(
-                  imageVector = if (isListeningState) Icons.Default.Stop else Icons.Default.Mic,
-                  contentDescription = if (isListeningState) "Stop listening" else "Start listening",
-                  tint = if (isListeningState) PureWhite else SageGreen,
-                  modifier = Modifier.size(24.dp)
-                )
-              }
-            }
-
             // Submit Button
             Card(
               modifier = Modifier
@@ -756,64 +680,6 @@ fun SoulTalkCompanionChatScreen(
                   contentDescription = "Send message",
                   tint = if (writtenMessage.isNotEmpty()) PureWhite else SoftSlate.copy(alpha = 0.5f),
                   modifier = Modifier.size(22.dp)
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // Voice dictation listening prompt box overlay
-      AnimatedVisibility(
-        visible = isListeningState,
-        enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
-        exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
-        modifier = Modifier.align(Alignment.BottomCenter)
-      ) {
-        Card(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp)
-            .offset(y = (-80).dp),
-          colors = CardDefaults.cardColors(containerColor = PureWhite),
-          elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-          shape = RoundedCornerShape(20.dp)
-        ) {
-          Column(
-            modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-          ) {
-            Text(
-              text = "🐱 Listening to your voice...",
-              fontFamily = PoppinsFamily,
-              fontWeight = FontWeight.Bold,
-              fontSize = 15.sp,
-              color = QuietCharcoal
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-              text = "Speak freely. Tap Mic icon again to finalize your thoughts.",
-              fontFamily = NotoSansDevanagariFamily,
-              fontSize = 12.sp,
-              color = SoftSlate,
-              textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.Center,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              // Simulated voice waves moving procedurally
-              repeat(5) { i ->
-                val waveHeight = (10 + (25 * listeningProgress)).dp
-                Box(
-                  modifier = Modifier
-                    .padding(horizontal = 3.dp)
-                    .width(4.dp)
-                    .height(waveHeight)
-                    .clip(CircleShape)
-                    .background(SoftLavender)
                 )
               }
             }

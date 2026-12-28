@@ -5,6 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import { selfHostedLLM } from './server/llm/selfHostedProvider';
+import { geminiLLM } from './server/llm/geminiProvider';
 import { getLLMConfig } from './server/llm/llmConfig';
 import { ragEngine } from './server/ragEngine';
 import { searchPgvectorRAG, verifyNeonDatabase, getPostgresPool } from './server/neonVectorRag';
@@ -191,11 +192,15 @@ async function startServer() {
         fallback_knowledge_base: 'Active (Built-in clinical psychoeducation)'
       },
       llm: {
-        architecture: 'Self-Hosted Open-Source Model (No per-token commercial API dependency)',
         provider: getLLMConfig().providerType,
-        configured_endpoint: getLLMConfig().endpointUrl ? 'configured' : 'none_using_resilience_engine',
-        model: getLLMConfig().modelName,
-        gemini_required: false
+        self_hosted_endpoint_configured: Boolean(getLLMConfig().endpointUrl),
+        self_hosted_endpoint_healthy: await selfHostedLLM.isAvailable(),
+        self_hosted_model: getLLMConfig().modelName,
+        gemini_key_configured: await geminiLLM.isAvailable(),
+        readiness: (await selfHostedLLM.isAvailable()) || (await geminiLLM.isAvailable())
+          ? 'provider_configured_health_not_guaranteed'
+          : 'no_ai_provider_configured',
+        offline_capable: false
       }
     });
   });
@@ -236,20 +241,24 @@ async function startServer() {
   // System & Offline Capability Status endpoint
   app.get(['/api/system/status', '/api/offline/status'], async (req, res) => {
     const llmConfig = getLLMConfig();
-    const isLLMAvailable = await selfHostedLLM.isAvailable();
+    const selfHostedHealthy = await selfHostedLLM.isAvailable();
+    const geminiConfigured = await geminiLLM.isAvailable();
     const ragStats = ragEngine.getStats();
+    const providerConfigured = Boolean(llmConfig.endpointUrl) || geminiConfigured;
 
     res.json({
-      status: 'online_and_self_hosted_ready',
+      status: 'online',
       timestamp: new Date().toISOString(),
       offline_capable: false,
+      ai_readiness: providerConfigured ? 'provider_configured_health_not_guaranteed' : 'unavailable_no_provider_configured',
       llm: {
-        architecture: 'Self-Hosted Open-Source LLM',
         provider: llmConfig.providerType,
-        endpoint_configured: Boolean(llmConfig.endpointUrl),
-        endpoint_healthy: isLLMAvailable,
-        active_model: llmConfig.modelName,
-        gemini_token_dependency: false
+        self_hosted_endpoint_configured: Boolean(llmConfig.endpointUrl),
+        self_hosted_endpoint_healthy: selfHostedHealthy,
+        self_hosted_model: llmConfig.modelName,
+        gemini_key_configured: geminiConfigured,
+        provider_selection: 'self_hosted_first_then_gemini',
+        note: 'Configuration does not guarantee successful inference; chat requests can fail when providers are unavailable or quota-limited.'
       },
       rag: {
         status: ragStats.status,
@@ -257,12 +266,7 @@ async function startServer() {
         total_knowledge_notes: ragStats.totalKnowledgeNotes,
         indexed_vocabulary_size: ragStats.indexedVocabulary
       },
-      supported_languages: ['English', 'Roman Marathi', 'Marathi (Devanagari)', 'Hindi / Hinglish'],
-      fallback_tiers: [
-        'Tier 1: Self-Hosted Open-Source LLM Server (vLLM / Ollama / OpenAI-compatible)',
-        'Tier 2: Graceful Dynamic Psychoeducational Synthesis (0 token cost)',
-        'Tier 3: Empathetic Grounding & Safety Core (<0.3ms deterministic safety holding)'
-      ]
+      supported_languages: ['English', 'Roman Marathi', 'Marathi (Devanagari)', 'Hindi / Hinglish']
     });
   });
 
@@ -763,10 +767,14 @@ async function startServer() {
     const emotionalState = analyzeEmotionalState(userText, crisisCheck.level);
 
     // 3. User-isolated context & persistent memories
-    const userMemories = incognito ? [] : await dbService.getMemories(currentUser.id);
+    // Respect the account's AI-memory opt-out: when disabled, do not read prior
+    // chat turns or saved companion memories into the model prompt.
+    const aiMemoryEnabled = !incognito
+      && (await dbService.getUserSettings(currentUser.id)).ai_memory_enabled;
+    const userMemories = aiMemoryEnabled ? await dbService.getMemories(currentUser.id) : [];
     const persistentMemoriesList = userMemories.map(m => `[${m.category}] ${m.title}: ${m.description}`);
 
-    const historyMsgs = incognito ? [] : await dbService.getChatHistory(currentUser.id, 6);
+    const historyMsgs = aiMemoryEnabled ? await dbService.getChatHistory(currentUser.id, 6) : [];
     const recentHistory = historyMsgs.map(m => ({
       role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
       content: m.message
@@ -919,7 +927,7 @@ async function startServer() {
       retrieved_count: knowledgeSnippets.length,
       retrieved_topics: [emotionalState.topic],
       rag_document_ids: knowledgeSnippets.map(k => k.id || k.topic),
-      offline_capable: true,
+      offline_capable: false,
       ...(incognito ? { incognito: true } : { telemetry })
     });
   };
@@ -1608,7 +1616,21 @@ async function startServer() {
 
   // Voice Reflection Analysis endpoint (Rate-limited & User-Scoped)
   app.post(['/api/voice/reflect', '/voice/reflect'], rateLimiter(30, 60000, 'voice_reflect'), optionalAuth, async (req: AuthenticatedRequest, res) => {
-    const currentUser = await resolveOrCreateUser(req);
+    const incognito = req.body?.incognito === true;
+    const currentUser: DbUser = incognito ? {
+      id: 'incognito_ephemeral',
+      name: typeof req.body?.user_name === 'string' ? req.body.user_name.slice(0, 80) : 'Friend',
+      email: 'incognito@invalid.local',
+      password_hash: '',
+      password_salt: '',
+      companion_name: 'Wolfie',
+      companion_type: 'wolfie_guardian',
+      personality_type: 'Gentle Friend',
+      language: typeof req.body?.language === 'string' ? req.body.language : 'mr',
+      is_guest: true,
+      created_at: Date.now(),
+      updated_at: Date.now()
+    } : await resolveOrCreateUser(req);
     const {
       transcript = '',
       companion_name = currentUser.companion_name,
@@ -1617,102 +1639,116 @@ async function startServer() {
       environment = 'Starlight Meadow'
     } = req.body;
 
+    if (typeof transcript !== 'string' || !transcript.trim()) {
+      return res.status(400).json({ success: false, error: 'A voice transcript is required.' });
+    }
+    if (transcript.length > 5000) {
+      return res.status(400).json({ success: false, error: 'Voice transcript exceeds the 5,000 character limit.' });
+    }
+
     const crisis = checkCrisis(transcript);
     if (crisis.isCrisis) {
       const crisisReflection = `I hear deep pain in your voice right now, ${user_name}. Please know you do not have to carry this alone. I want you to be safe. Please reach out to Tele MANAS (14416 / 1800-891-4416) or 112 right now.`;
-      
-      await dbService.addVoiceReflection(
-        currentUser.id,
-        transcript,
-        'Overwhelmed & In Need of Support',
-        crisisReflection,
-        ['Emergency Support', 'Safety First', 'Compassionate Care'],
-        'Please call Tele MANAS at 14416 immediately. A caring counselor is waiting for you.'
-      );
-
+      if (!incognito) {
+        await dbService.addVoiceReflection(
+          currentUser.id,
+          transcript,
+          'Overwhelmed & In Need of Support',
+          crisisReflection,
+          ['Emergency Support', 'Safety First', 'Compassionate Care'],
+          'Please call Tele MANAS at 14416 immediately. A caring counselor is waiting for you.'
+        );
+      }
       return res.json({
         emotion: 'Overwhelmed & In Need of Support',
         confidence: 0.98,
         reflection: crisisReflection,
         themes: ['Emergency Support', 'Safety First', 'Compassionate Care'],
         action: 'Please call Tele MANAS at 14416 immediately. A caring counselor is waiting for you.',
-        is_crisis: true
+        is_crisis: true,
+        ...(incognito ? { incognito: true } : {})
       });
     }
 
     const { emotion, confidence } = detectEmotionAdvanced(transcript);
-
-    // Generate personalized reflection using self-hosted LLM if configured
-    const llmConfig = getLLMConfig();
-    if (llmConfig.endpointUrl) {
-      try {
-        const prompt = `You are ${companion_name}, a deeply empathetic mental wellness companion in SoulTalk.
-The user ${user_name} just spoke this in a quiet voice sanctuary (${environment}):
+    const prompt = `The user ${user_name} shared this voice transcript in ${environment}:
 "${transcript}"
 
-Detected base emotion: ${emotion}. User language preference: ${language}.
-Provide a JSON response with:
+Detected emotion: ${emotion}. Preferred language: ${language}.
+Return only a valid JSON object with:
 {
-  "emotion": "A warm, descriptive emotional state (e.g. Hopeful, Vulnerable, Tired, Gently Healing)",
-  "confidence": 0.94,
-  "reflection": "2-3 short, compassionate sentences validating their voice and providing gentle psychoeducational holding in ${language === 'mr' ? 'Marathi / Roman Marathi' : language === 'hi' ? 'Hindi' : 'English'}",
-  "themes": ["theme1", "theme2", "theme3"],
-  "action": "A 1-sentence gentle somatic or mindfulness step they can do right now"
-}`;
+  "emotion": "short descriptive emotional state",
+  "confidence": 0.0,
+  "reflection": "2-3 short compassionate sentences in ${language === 'mr' ? 'Marathi or Roman Marathi' : language === 'hi' ? 'Hindi' : 'English'}; validate without diagnosing",
+  "themes": ["theme1", "theme2"],
+  "action": "one practical, gentle action"
+}
+Do not claim to be a clinician, diagnose, or promise constant availability.`;
 
-        const llmRes = await selfHostedLLM.generateCompletion({
-          systemPrompt: 'You are a compassionate emotional wellness companion. Respond ONLY in valid JSON format.',
-          messages: [],
-          userMessage: prompt,
-          temperature: 0.7,
-          maxTokens: 350
-        });
-
-        if (llmRes.success && llmRes.content) {
-          const jsonMatch = llmRes.content.match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            const parsed = JSON.parse(jsonMatch[0]);
-            await dbService.addVoiceReflection(
-              currentUser.id,
-              transcript,
-              parsed.emotion || emotion,
-              parsed.reflection,
-              parsed.themes || [],
-              parsed.action || 'Take 3 deep grounding breaths.'
-            );
-            return res.json(parsed);
-          }
-        }
-      } catch (err) {
-        // Fallback to local reflection engine
-      }
+    let generatedContent = '';
+    const llmConfig = getLLMConfig();
+    if (llmConfig.endpointUrl) {
+      const result = await selfHostedLLM.generateCompletion({
+        systemPrompt: 'You are Wolfie, a careful and compassionate non-clinical emotional wellness companion. Return only valid JSON.',
+        messages: [],
+        userMessage: prompt,
+        temperature: 0.7,
+        maxTokens: 350
+      });
+      if (result.success) generatedContent = result.content;
+    }
+    if (!generatedContent && await geminiLLM.isAvailable()) {
+      const result = await geminiLLM.generateCompletion({
+        systemPrompt: 'You are Wolfie, a careful and compassionate non-clinical emotional wellness companion. Return only valid JSON.',
+        messages: [],
+        userMessage: prompt,
+        temperature: 0.7,
+        maxTokens: 350
+      });
+      if (result.success) generatedContent = result.content;
     }
 
-    // Local psychoeducational reflection fallback
-    const isMarathi = language === 'mr' || /ahe|aahe|mala|vatate|kharach|sang/i.test(transcript);
-    const reflection = isMarathi
-      ? `मी तुझा आवाज ऐकला, ${user_name}. तुझ्या भावना अगदी नैसर्गिक आहेत. शांत श्वास घे, मी नेहमी तुझ्यासोबत आहे.`
-      : `You spoke with great honesty and courage, ${user_name}. Recognizing your inner state under the calm of ${environment} allows your nervous system to reset safely.`;
+    let parsed: any;
+    try {
+      const jsonMatch = generatedContent.match(/\{[\s\S]*\}/);
+      if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+    } catch {
+      parsed = undefined;
+    }
+    if (
+      !parsed ||
+      typeof parsed.reflection !== 'string' || !parsed.reflection.trim() ||
+      !Array.isArray(parsed.themes) ||
+      typeof parsed.action !== 'string' || !parsed.action.trim()
+    ) {
+      return res.status(503).json({
+        success: false,
+        code: 'AI_PROVIDER_UNAVAILABLE',
+        error: 'Wolfie could not complete the voice reflection because the live AI service is unavailable. Please try again shortly.'
+      });
+    }
 
-    const themes = ['Emotional Expression', 'Inner Calm', 'Self-Compassion'];
-    const action = 'Take 3 deep, grounding breaths into your chest and soften your shoulders.';
-
-    await dbService.addVoiceReflection(
-      currentUser.id,
-      transcript,
-      emotion === 'SAD' ? 'Vulnerable & Reflective' : emotion === 'ANXIOUS' ? 'Seeking Calm Ground' : 'Mindful & Present',
-      reflection,
-      themes,
-      action
-    );
-
-    res.json({
-      emotion: emotion === 'SAD' ? 'Vulnerable & Reflective' : emotion === 'ANXIOUS' ? 'Seeking Calm Ground' : 'Mindful & Present',
-      confidence,
-      reflection,
-      themes,
-      action
-    });
+    const result = {
+      emotion: typeof parsed.emotion === 'string' && parsed.emotion.trim() ? parsed.emotion.trim().slice(0, 80) : emotion,
+      confidence: typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+        ? Math.max(0, Math.min(1, parsed.confidence > 1 ? parsed.confidence / 100 : parsed.confidence))
+        : confidence,
+      reflection: parsed.reflection.trim().slice(0, 3000),
+      themes: parsed.themes.filter((item: unknown) => typeof item === 'string').slice(0, 5).map((item: string) => item.slice(0, 80)),
+      action: parsed.action.trim().slice(0, 500),
+      ...(incognito ? { incognito: true } : {})
+    };
+    if (!incognito) {
+      await dbService.addVoiceReflection(
+        currentUser.id,
+        transcript,
+        result.emotion,
+        result.reflection,
+        result.themes,
+        result.action
+      );
+    }
+    return res.json(result);
   });
 
   app.post(['/api/voice/response', '/voice/response'], handleChat);
