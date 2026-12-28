@@ -767,10 +767,14 @@ async function startServer() {
     const emotionalState = analyzeEmotionalState(userText, crisisCheck.level);
 
     // 3. User-isolated context & persistent memories
-    const userMemories = incognito ? [] : await dbService.getMemories(currentUser.id);
+    // Respect the account's AI-memory opt-out: when disabled, do not read prior
+    // chat turns or saved companion memories into the model prompt.
+    const aiMemoryEnabled = !incognito
+      && (await dbService.getUserSettings(currentUser.id)).ai_memory_enabled;
+    const userMemories = aiMemoryEnabled ? await dbService.getMemories(currentUser.id) : [];
     const persistentMemoriesList = userMemories.map(m => `[${m.category}] ${m.title}: ${m.description}`);
 
-    const historyMsgs = incognito ? [] : await dbService.getChatHistory(currentUser.id, 6);
+    const historyMsgs = aiMemoryEnabled ? await dbService.getChatHistory(currentUser.id, 6) : [];
     const recentHistory = historyMsgs.map(m => ({
       role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
       content: m.message
