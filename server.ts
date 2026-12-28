@@ -1727,7 +1727,7 @@ Do not claim to be a clinician, diagnose, or promise constant availability.`;
     const result = {
       emotion: typeof parsed.emotion === 'string' && parsed.emotion.trim() ? parsed.emotion.trim().slice(0, 80) : emotion,
       confidence: typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
-        ? Math.max(0, Math.min(1, parsed.confidence))
+        ? Math.max(0, Math.min(1, parsed.confidence > 1 ? parsed.confidence / 100 : parsed.confidence))
         : confidence,
       reflection: parsed.reflection.trim().slice(0, 3000),
       themes: parsed.themes.filter((item: unknown) => typeof item === 'string').slice(0, 5).map((item: string) => item.slice(0, 80)),
