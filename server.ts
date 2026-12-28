@@ -1525,9 +1525,27 @@ async function startServer() {
   // Profile & Settings (User-Scoped)
   app.get(['/api/profile', '/profile'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
-    const chats = await dbService.getChatHistory(currentUser.id, 100);
-    const moods = await dbService.getMoodLogs(currentUser.id, 100);
-
+    const [chats, moods, breathing, voice, memories, breathingStats] = await Promise.all([
+      dbService.getChatHistory(currentUser.id, 500),
+      dbService.getMoodLogs(currentUser.id, 500),
+      dbService.getBreathingHistory(currentUser.id, 500),
+      dbService.getVoiceReflections(currentUser.id, 500),
+      dbService.getMemories(currentUser.id),
+      dbService.getBreathingStats(currentUser.id)
+    ]);
+    const activityDays = new Set<number>();
+    for (const item of [...chats, ...moods, ...breathing, ...voice, ...memories]) {
+      const timestamp = Number(item.created_at);
+      if (Number.isFinite(timestamp) && timestamp > 0) activityDays.add(Math.floor(timestamp / 86400000));
+    }
+    let streakDays = 0;
+    let dayCursor = Math.floor(Date.now() / 86400000);
+    if (!activityDays.has(dayCursor)) dayCursor -= 1;
+    while (activityDays.has(dayCursor)) {
+      streakDays += 1;
+      dayCursor -= 1;
+    }
+    const level = Math.floor(breathingStats.totalXp / 50) + 1;
     res.json({
       id: currentUser.id,
       name: currentUser.name,
@@ -1536,11 +1554,14 @@ async function startServer() {
       companion_type: currentUser.companion_type,
       personality_type: currentUser.personality_type,
       language: currentUser.language,
-      level: 4,
-      xp: 350,
-      streak_days: 7,
-      total_conversations: chats.length,
-      total_mood_logs: moods.length
+      level,
+      xp: breathingStats.totalXp % 50,
+      streak_days: streakDays,
+      total_conversations: chats.filter((message) => message.role === 'user').length,
+      total_mood_logs: moods.length,
+      total_voice_reflections: voice.length,
+      total_breathing_sessions: breathing.length,
+      total_memories: memories.length
     });
   });
 
