@@ -1041,19 +1041,15 @@ async function startServer() {
     })));
   });
 
-  app.get(['/api/insights', '/insights'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    res.json({
-      weekly_summary: "Tujha emotional graph ya athavdyat steady aani positive hoto. Tu anxiety var control thevnyasathi changle prayatna keles.",
-      achievements: ["Checked in consistently with SoulTalk", "Completed calming breathwork", "Logged reflections mindfully"],
-      growth_areas: ["Balancing work-life deadlines", "Consistent sleep cycle"],
-      personalized_encouragement: "Tu khup resilient ahes. Har ek divas tu pudhe jatoy, aani Wolfie nehmi tujhya sobat ahe. 🤍",
-      insights: ["Confidence improved after grounding breathing", "Regular check-ins help lighten mental weight"],
-      most_common_emotion: "Calm",
-      best_day_of_week: "Friday",
-      most_positive_time: "Morning (9:00 AM)",
-      stress_triggers: "Exam and work deadlines",
-      mood_improvement_factors: "Warm check-ins and somatic breathing"
-    });
+  app.get(['/api/insights', '/insights'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const [moods, chats, voiceReflections, breathingSessions] = await Promise.all([
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getChatHistory(currentUser.id, 200),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getBreathingHistory(currentUser.id, 100)
+    ]);
+    res.json(buildUserInsights({ moods, chats, voiceReflections, breathingSessions }));
   });
 
   // ==========================================
