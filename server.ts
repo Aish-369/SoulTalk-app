@@ -1221,71 +1221,135 @@ async function startServer() {
   });
 
   // ==========================================
-  // TIMELINE ROUTES (ANDROID PARITY)
+  // TIMELINE ROUTES — REAL USER ACTIVITY ONLY
   // ==========================================
 
-  app.get(['/api/timeline', '/timeline'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    const currentUser = await resolveOrCreateUser(req);
-    const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json([
-      {
-        id: 1,
-        user_id: numericUserId,
-        title: 'Joined SoulTalk Sanctuary',
-        description: `Began emotional wellness journey with ${currentUser.companion_name || 'Wolfie'}`,
-        event_type: 'milestone',
-        icon: '🌱',
-        created_at: Date.now() - 86400000 * 5
-      },
-      {
-        id: 2,
-        user_id: numericUserId,
-        title: 'Calm Inhalation Breakthrough',
-        description: 'Successfully overcame evening stress with guided breathing',
-        event_type: 'growth',
-        icon: '🌬️',
-        created_at: Date.now() - 86400000 * 2
-      }
+  const buildTimelineEvents = async (userId: string) => {
+    const [moods, chats, voiceReflections, breathingSessions, memories] = await Promise.all([
+      dbService.getMoodLogs(userId, 100),
+      dbService.getChatHistory(userId, 100),
+      dbService.getVoiceReflections(userId, 100),
+      dbService.getBreathingHistory(userId, 100),
+      dbService.getMemories(userId)
     ]);
-  });
 
-  app.post(['/api/timeline/generate', '/timeline/generate'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+    const emotionIcon = (emotion: string) => {
+      const value = (emotion || '').toLowerCase();
+      if (/(anx|worr|stress|fear)/.test(value)) return '😟';
+      if (/(sad|grief|low)/.test(value)) return '😔';
+      if (/(calm|peace)/.test(value)) return '😌';
+      if (/(happy|joy|hope|proud|reliev)/.test(value)) return '😊';
+      return '💭';
+    };
+
+    const events = [
+      ...moods.map((m) => ({
+        source_id: m.id,
+        event_type: 'mood_checkin',
+        emotion: m.emotion || m.mood || '',
+        emotion_icon: emotionIcon(m.emotion || m.mood || ''),
+        title: 'Mood check-in',
+        description: [m.mood, m.notes].filter(Boolean).join(' — '),
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(m.created_at)
+      })),
+      ...chats.filter((c) => c.role === 'user').map((c) => ({
+        source_id: c.id,
+        event_type: 'chat',
+        emotion: c.emotion || '',
+        emotion_icon: emotionIcon(c.emotion || ''),
+        title: 'Conversation with Wolfie',
+        description: 'You sent a message to your companion.',
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(c.created_at)
+      })),
+      ...voiceReflections.map((v) => ({
+        source_id: v.id,
+        event_type: 'voice_reflection',
+        emotion: v.emotion || '',
+        emotion_icon: emotionIcon(v.emotion || ''),
+        title: 'Voice reflection',
+        description: 'You saved a voice reflection.',
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(v.created_at)
+      })),
+      ...breathingSessions.map((b) => ({
+        source_id: b.id,
+        event_type: 'breathing_session',
+        emotion: '',
+        emotion_icon: '🌬️',
+        title: 'Breathing session',
+        description: `Completed ${b.session_type} breathing for ${Math.max(0, Number(b.duration) || 0)} seconds.`,
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(b.created_at)
+      })),
+      ...memories.map((m) => ({
+        source_id: m.id,
+        event_type: 'memory',
+        emotion: '',
+        emotion_icon: m.icon || '🌱',
+        title: m.title,
+        description: m.description,
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(m.created_at)
+      }))
+    ].filter((event) => Number.isFinite(event.created_at) && event.created_at > 0)
+      .sort((a, b) => b.created_at - a.created_at)
+      .slice(0, 100);
+
+    return events.map((event, index) => ({
+      id: index + 1,
+      user_id: 0,
+      event_type: event.event_type,
+      emotion: event.emotion,
+      emotion_icon: event.emotion_icon,
+      title: event.title,
+      description: event.description,
+      ai_reflection: event.ai_reflection,
+      emotional_weather: event.emotional_weather,
+      created_at: event.created_at
+    }));
+  };
+
+  app.get(['/api/timeline', '/timeline'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
-    const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json({
-      success: true,
-      events: [
-        {
-          id: 3,
-          user_id: numericUserId,
-          title: 'Emotional Awareness Milestone',
-          description: 'Identified personal stress triggers and practiced self-compassion',
-          event_type: 'insight',
-          icon: '✨',
-          created_at: Date.now()
-        }
-      ]
-    });
+    res.json(await buildTimelineEvents(currentUser.id));
   });
 
-  app.get(['/api/timeline/event/:id', '/timeline/event/:id'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.post(['/api/timeline/generate', '/timeline/generate'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
-    const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json({
-      id: parseInt(req.params.id, 10) || 1,
-      user_id: numericUserId,
-      title: 'Sanctuary Reflection',
-      description: 'Logged emotional reflection with SoulTalk companion',
-      event_type: 'reflection',
-      icon: '💙',
-      created_at: Date.now()
-    });
+    res.json({ success: true, events: await buildTimelineEvents(currentUser.id) });
   });
 
-  app.get(['/api/timeline/growth-summary', '/timeline/growth-summary'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    res.json({
-      summary: "Ya mahinyat tu stress handle karnyachi navin paddhat shiklis aani regular check-ins mule emotional clarity milali. Wolfie tujhyasobat ya journey madhe proud ahe. 🌟"
-    });
+  app.get(['/api/timeline/event/:id', '/timeline/event/:id'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const requestedId = Number.parseInt(req.params.id, 10);
+    const events = await buildTimelineEvents(currentUser.id);
+    const event = events.find((item) => item.id === requestedId);
+    if (!event) return res.status(404).json({ error: 'Timeline event not found.' });
+    return res.json(event);
+  });
+
+  app.get(['/api/timeline/growth-summary', '/timeline/growth-summary'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const [moods, chats, voiceReflections, breathingSessions, memories] = await Promise.all([
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getChatHistory(currentUser.id, 100),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getBreathingHistory(currentUser.id, 100),
+      dbService.getMemories(currentUser.id)
+    ]);
+    const userMessages = chats.filter((message) => message.role === 'user').length;
+    const activityCount = moods.length + userMessages + voiceReflections.length + breathingSessions.length + memories.length;
+    const summary = activityCount === 0
+      ? ''
+      : `Your saved activity includes ${moods.length} mood check-ins, ${userMessages} messages to Wolfie, ${voiceReflections.length} voice reflections, ${breathingSessions.length} breathing sessions, and ${memories.length} saved memories. This is an activity summary, not a clinical assessment.`;
+    res.json({ summary });
   });
 
   // ==========================================
