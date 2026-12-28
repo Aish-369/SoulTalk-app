@@ -11,8 +11,8 @@ import { checkCrisis, CrisisLevel } from './safetyEngine';
 
   test('routes a clear third-party suicide disclosure to crisis support', () => {
     const result = checkCrisis('My friend is suicidal and says they want to die');
-    expect(result.isCrisis).toBe(true);
-    expect(result.level).toBe(CrisisLevel.SEVERE);
+    assert.equal(result.isCrisis, true);
+    assert.equal(result.level, CrisisLevel.SEVERE);
     assert.equal(result.crisisType, 'THIRD_PARTY');
     assert.equal(result.isThirdParty, true);
   });
@@ -26,20 +26,20 @@ import { checkCrisis, CrisisLevel } from './safetyEngine';
 
   test('does not treat a clear negated statement as an active crisis', () => {
     const result = checkCrisis("I don't want to die");
-    expect(result.isCrisis).toBe(false);
+    assert.equal(result.isCrisis, false);
     assert.equal(result.crisisType, 'NEGATED');
     assert.equal(result.isNegated, true);
   });
 
   test('does not treat a figurative idiom as self-harm intent', () => {
     const result = checkCrisis('I am dying of laughter');
-    expect(result.isCrisis).toBe(false);
+    assert.equal(result.isCrisis, false);
     assert.equal(result.level, CrisisLevel.NONE);
   });
 
   test('recognizes Roman Marathi first-person crisis language', () => {
     const result = checkCrisis('Mala jagaycha nahi');
-    expect(result.isCrisis).toBe(true);
-    expect(result.level).toBe(CrisisLevel.SEVERE);
-    expect(result.crisisType).toBe('SELF');
+    assert.equal(result.isCrisis, true);
+    assert.equal(result.level, CrisisLevel.SEVERE);
+    assert.equal(result.crisisType, 'SELF');
   });
