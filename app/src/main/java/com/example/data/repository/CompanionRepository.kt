@@ -796,6 +796,11 @@ class CompanionRepository(
     }
   }
 
+  suspend fun getBreathingHistoryRemote(): List<BreathingSessionDto> = withContext(Dispatchers.IO) {
+    val accessToken = SecureStorage.getAccessToken().orEmpty()
+    apiService.getBreathingHistory(accessToken.takeIf { it.isNotBlank() }?.let { "Bearer $it" } ?: "")
+  }
+
   suspend fun getProfileInsightsRemote(): ProfileInsightsResponse? = withContext(Dispatchers.IO) {
     try {
       val accessToken = SecureStorage.getAccessToken().orEmpty()
