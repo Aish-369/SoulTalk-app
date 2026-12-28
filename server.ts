@@ -1302,7 +1302,7 @@ async function startServer() {
       .sort((a, b) => b.created_at - a.created_at)
       .slice(0, 100);
 
-    const numericUserId = parseInt(String(userId).replace(/\\D/g, '').slice(-8) || '1', 10);
+    const numericUserId = parseInt(String(userId).replace(/\D/g, '').slice(-8) || '1', 10);
     return events.map((event, index) => ({
       id: index + 1,
       user_id: numericUserId,
