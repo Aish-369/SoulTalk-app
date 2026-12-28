@@ -300,24 +300,26 @@ fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> U
           )
         }
         Text(
-          if (storyMode) event.aiReflection else event.description,
+          if (storyMode && event.aiReflection.isNotBlank()) event.aiReflection else event.description,
           style = MaterialTheme.typography.bodySmall,
           color = QuietCharcoal,
           lineHeight = 20.sp
         )
-        Surface(shape = RoundedCornerShape(10.dp), color = eventColor.copy(alpha = 0.12f)) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Text(event.emotionIcon, fontSize = 12.sp)
-            Text(
-              event.emotion,
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Medium,
-              color = QuietCharcoal
-            )
+        if (event.emotion.isNotBlank()) {
+          Surface(shape = RoundedCornerShape(10.dp), color = eventColor.copy(alpha = 0.12f)) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(event.emotionIcon, fontSize = 12.sp)
+              Text(
+                event.emotion,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = QuietCharcoal
+              )
+            }
           }
         }
       }
