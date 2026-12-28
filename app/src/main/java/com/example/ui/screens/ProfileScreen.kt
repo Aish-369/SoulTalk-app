@@ -85,7 +85,6 @@ fun ProfileScreen(
   var progress by remember { mutableStateOf<CompanionProgressEntity?>(null) }
   var selectedAITone by remember { mutableStateOf(AITone.GENTLE_FRIEND) }
   var selectedLanguage by remember { mutableStateOf(AppLanguage.ENGLISH) }
-  var notificationsEnabled by remember { mutableStateOf(true) }
   var aiMemoryEnabled by remember { mutableStateOf(true) }
   var showDeleteConfirmation by remember { mutableStateOf(false) }
   var showExportDialog by remember { mutableStateOf(false) }
@@ -99,24 +98,31 @@ fun ProfileScreen(
   LaunchedEffect(Unit) {
     repository.userFlow.collect { userData ->
       user = userData
-      selectedAITone = when (userData?.personality_type) {
-        "Gentle Friend" -> AITone.GENTLE_FRIEND
-        "Calm Listener" -> AITone.CALM_LISTENER
-        "Motivational Coach" -> AITone.MOTIVATIONAL_COACH
-        else -> AITone.GENTLE_FRIEND
-      }
-      selectedLanguage = when (userData?.language) {
-        "hi" -> AppLanguage.HINDI
-        "mr" -> AppLanguage.MARATHI
-        "auto" -> AppLanguage.AUTO_DETECT
-        else -> AppLanguage.ENGLISH
-      }
+
     }
   }
   
   LaunchedEffect(Unit) {
     repository.progressFlow.collect { progressData ->
       progress = progressData
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    repository.getUserPreferencesFlow().collect { preferences ->
+      selectedAITone = when (preferences?.ai_tone) {
+        "Gentle Friend" -> AITone.GENTLE_FRIEND
+        "Calm Listener" -> AITone.CALM_LISTENER
+        "Motivational Coach" -> AITone.MOTIVATIONAL_COACH
+        else -> AITone.GENTLE_FRIEND
+      }
+      selectedLanguage = when (preferences?.language) {
+        "hi" -> AppLanguage.HINDI
+        "mr" -> AppLanguage.MARATHI
+        "auto" -> AppLanguage.AUTO_DETECT
+        else -> AppLanguage.ENGLISH
+      }
+      aiMemoryEnabled = preferences?.ai_memory_enabled ?: true
     }
   }
   
@@ -179,7 +185,7 @@ fun ProfileScreen(
       item {
         AIPersonalitySettings(
           selectedTone = selectedAITone,
-          onToneChanged = { selectedAITone = it }
+          onToneChanged = { tone -> selectedAITone = tone; scope.launch { repository.updateAITone(tone.displayName) } }
         )
       }
       
@@ -187,7 +193,7 @@ fun ProfileScreen(
       item {
         LanguageSettings(
           selectedLanguage = selectedLanguage,
-          onLanguageChanged = { selectedLanguage = it }
+          onLanguageChanged = { language -> selectedLanguage = language; scope.launch { repository.updateLanguage(language.code) } }
         )
       }
       
@@ -212,7 +218,7 @@ fun ProfileScreen(
           onDeleteData = { showDeleteConfirmation = true },
           onExportData = { showExportDialog = true },
           aiMemoryEnabled = aiMemoryEnabled,
-          onAiMemoryToggle = { aiMemoryEnabled = it }
+          onAiMemoryToggle = { enabled -> aiMemoryEnabled = enabled; scope.launch { repository.updateAiMemoryEnabled(enabled) } }
         )
       }
       
@@ -276,8 +282,8 @@ fun ProfileScreen(
 @Composable
 fun ProfileHeader(user: UserEntity?, progress: CompanionProgressEntity?) {
   val userName = user?.name ?: "User"
-  val companionName = user?.companion_name ?: "Mochi"
-  val companionType = user?.companion_type ?: "mochi_cat"
+  val companionName = user?.companion_name ?: "Wolfie"
+  val companionType = user?.companion_type ?: "wolfie_guardian"
   val level = progress?.level ?: 1
   
   Card(
