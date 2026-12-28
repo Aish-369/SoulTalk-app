@@ -5,6 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import { selfHostedLLM } from './server/llm/selfHostedProvider';
+import { geminiLLM } from './server/llm/geminiProvider';
 import { getLLMConfig } from './server/llm/llmConfig';
 import { ragEngine } from './server/ragEngine';
 import { searchPgvectorRAG, verifyNeonDatabase, getPostgresPool } from './server/neonVectorRag';
@@ -191,11 +192,15 @@ async function startServer() {
         fallback_knowledge_base: 'Active (Built-in clinical psychoeducation)'
       },
       llm: {
-        architecture: 'Self-Hosted Open-Source Model (No per-token commercial API dependency)',
         provider: getLLMConfig().providerType,
-        configured_endpoint: getLLMConfig().endpointUrl ? 'configured' : 'none_using_resilience_engine',
-        model: getLLMConfig().modelName,
-        gemini_required: false
+        self_hosted_endpoint_configured: Boolean(getLLMConfig().endpointUrl),
+        self_hosted_endpoint_healthy: await selfHostedLLM.isAvailable(),
+        self_hosted_model: getLLMConfig().modelName,
+        gemini_key_configured: await geminiLLM.isAvailable(),
+        readiness: (await selfHostedLLM.isAvailable()) || (await geminiLLM.isAvailable())
+          ? 'provider_configured_health_not_guaranteed'
+          : 'no_ai_provider_configured',
+        offline_capable: false
       }
     });
   });
@@ -236,20 +241,24 @@ async function startServer() {
   // System & Offline Capability Status endpoint
   app.get(['/api/system/status', '/api/offline/status'], async (req, res) => {
     const llmConfig = getLLMConfig();
-    const isLLMAvailable = await selfHostedLLM.isAvailable();
+    const selfHostedHealthy = await selfHostedLLM.isAvailable();
+    const geminiConfigured = await geminiLLM.isAvailable();
     const ragStats = ragEngine.getStats();
+    const providerConfigured = Boolean(llmConfig.endpointUrl) || geminiConfigured;
 
     res.json({
-      status: 'online_and_self_hosted_ready',
+      status: 'online',
       timestamp: new Date().toISOString(),
       offline_capable: false,
+      ai_readiness: providerConfigured ? 'provider_configured_health_not_guaranteed' : 'unavailable_no_provider_configured',
       llm: {
-        architecture: 'Self-Hosted Open-Source LLM',
         provider: llmConfig.providerType,
-        endpoint_configured: Boolean(llmConfig.endpointUrl),
-        endpoint_healthy: isLLMAvailable,
-        active_model: llmConfig.modelName,
-        gemini_token_dependency: false
+        self_hosted_endpoint_configured: Boolean(llmConfig.endpointUrl),
+        self_hosted_endpoint_healthy: selfHostedHealthy,
+        self_hosted_model: llmConfig.modelName,
+        gemini_key_configured: geminiConfigured,
+        provider_selection: 'self_hosted_first_then_gemini',
+        note: 'Configuration does not guarantee successful inference; chat requests can fail when providers are unavailable or quota-limited.'
       },
       rag: {
         status: ragStats.status,
@@ -257,12 +266,7 @@ async function startServer() {
         total_knowledge_notes: ragStats.totalKnowledgeNotes,
         indexed_vocabulary_size: ragStats.indexedVocabulary
       },
-      supported_languages: ['English', 'Roman Marathi', 'Marathi (Devanagari)', 'Hindi / Hinglish'],
-      fallback_tiers: [
-        'Tier 1: Self-Hosted Open-Source LLM Server (vLLM / Ollama / OpenAI-compatible)',
-        'Tier 2: Graceful Dynamic Psychoeducational Synthesis (0 token cost)',
-        'Tier 3: Empathetic Grounding & Safety Core (<0.3ms deterministic safety holding)'
-      ]
+      supported_languages: ['English', 'Roman Marathi', 'Marathi (Devanagari)', 'Hindi / Hinglish']
     });
   });
 
@@ -919,7 +923,7 @@ async function startServer() {
       retrieved_count: knowledgeSnippets.length,
       retrieved_topics: [emotionalState.topic],
       rag_document_ids: knowledgeSnippets.map(k => k.id || k.topic),
-      offline_capable: true,
+      offline_capable: false,
       ...(incognito ? { incognito: true } : { telemetry })
     });
   };
