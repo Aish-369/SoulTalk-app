@@ -151,11 +151,6 @@ fun ProfileScreen(
             Icon(Icons.Default.ArrowBack, "Back", tint = SageGreen, modifier = Modifier.size(24.dp))
           }
         },
-        actions = {
-          IconButton(onClick = { /* Settings */ }) {
-            Icon(Icons.Default.MoreVert, "More", tint = SageGreen, modifier = Modifier.size(24.dp))
-          }
-        },
         colors = TopAppBarDefaults.topAppBarColors(
           containerColor = PureWhite,
           scrolledContainerColor = PureWhite
