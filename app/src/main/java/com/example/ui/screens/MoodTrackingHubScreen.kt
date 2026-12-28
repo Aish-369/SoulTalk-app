@@ -58,6 +58,7 @@ fun SoulTalkMoodTrackingHubScreen(
   var uiState by remember { mutableStateOf<MoodHubUiState>(MoodHubUiState.Loading) }
   var selectedCalendarLog by remember { mutableStateOf<MoodLogDto?>(null) }
   var selectedCalendarDateStr by remember { mutableStateOf("") }
+  var loadAttempt by remember { mutableStateOf(0) }
   
   // Animation ticker for dynamic Pixar canvas companion sway
   val animTimeState = rememberInfiniteTransition()
@@ -71,38 +72,36 @@ fun SoulTalkMoodTrackingHubScreen(
   )
 
   // Trigger loading initially
-  LaunchedEffect(Unit) {
-    scope.launch {
-      try {
-        val userDetails = repository.userFlow.firstOrNull() ?: UserEntity(
-          companion_type = "mochi_cat",
-          companion_name = "Mochi",
-          personality_type = "Calm, Friendly, Comforting"
-        )
-        val logs = repository.getMoodHistory()
-        val calLogs = repository.getMoodCalendar()
-        val weatherHist = repository.getWeatherHistory()
-        val aiInsights = repository.getAIInsights()
+  LaunchedEffect(loadAttempt) {
+    uiState = MoodHubUiState.Loading
+    try {
+      val userDetails = repository.userFlow.firstOrNull() ?: UserEntity(
+        companion_type = "wolfie_guardian",
+        companion_name = "Wolfie",
+        personality_type = "wise_supportive_emotionally_intelligent"
+      )
+      val logs = repository.getMoodHistory()
+      val calLogs = repository.getMoodCalendar()
+      val weatherHist = repository.getWeatherHistory()
+      val aiInsights = repository.getAIInsights()
 
-        uiState = MoodHubUiState.Success(
-          logs = logs,
-          calendarLogs = calLogs,
-          weatherHistory = weatherHist,
-          insights = aiInsights,
-          companion = userDetails
-        )
+      uiState = MoodHubUiState.Success(
+        logs = logs,
+        calendarLogs = calLogs,
+        weatherHistory = weatherHist,
+        insights = aiInsights,
+        companion = userDetails
+      )
 
-        // Default calendar selection to today or latest log
-        if (logs.isNotEmpty()) {
-          val latestLog = logs.first()
-          selectedCalendarLog = latestLog
-          val sdf = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
-          selectedCalendarDateStr = sdf.format(Date(latestLog.created_at))
-        }
-      } catch (e: Exception) {
-        Log.e("MoodHubScreen", "Failed to retrieve mood records: ${e.localizedMessage}")
-        uiState = MoodHubUiState.Error(e.localizedMessage ?: "Unknown Error occurred")
+      if (logs.isNotEmpty()) {
+        val latestLog = logs.first()
+        selectedCalendarLog = latestLog
+        val sdf = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
+        selectedCalendarDateStr = sdf.format(Date(latestLog.created_at))
       }
+    } catch (e: Exception) {
+      Log.e("MoodHubScreen", "Failed to retrieve mood records: ${e.javaClass.simpleName}")
+      uiState = MoodHubUiState.Error("Unable to load your saved mood records. Please check your connection and try again.")
     }
   }
 
@@ -154,7 +153,7 @@ fun SoulTalkMoodTrackingHubScreen(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Button(
-              onClick = { uiState = MoodHubUiState.Loading },
+              onClick = { loadAttempt += 1 },
               colors = ButtonDefaults.buttonColors(containerColor = SoftSkyBlue)
             ) {
               Text("Try Connecting Again", fontFamily = PoppinsFamily)
