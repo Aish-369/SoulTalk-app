@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +21,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -132,12 +130,10 @@ fun LifeTimelineScreen(
         } else if (timelineEvents.isEmpty()) {
           item { Text("Your timeline is empty. Your real check-ins, conversations, voice reflections and breathing sessions will appear here when you save them.", modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = QuietCharcoal) }
         } else {
-          item { EmotionalWeatherOverlay(events = timelineEvents, storyMode = storyMode) }
+          item { EmotionalWeatherOverlay(events = timelineEvents) }
         }
         items(timelineEvents) { event ->
-          TimelineEventCard(event = event, storyMode = storyMode, onClick = { selectedEvent = event }, onLongPress = {
-            // Save as memory
-          })
+          TimelineEventCard(event = event, storyMode = storyMode, onClick = { selectedEvent = event })
         }
         if (showGrowthSummary) { item { GrowthSummaryCard(summary = growthSummary, onClose = { showGrowthSummary = false }) } }
         item { Spacer(modifier = Modifier.height(80.dp)) }
@@ -205,7 +201,7 @@ fun ParallaxBackground(scrollOffset: Float) {
 }
 
 @Composable
-fun EmotionalWeatherOverlay(events: List<TimelineEvent>, storyMode: Boolean) {
+fun EmotionalWeatherOverlay(events: List<TimelineEvent>) {
   Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = PureWhite), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
     Column(modifier = Modifier.padding(20.dp)) {
       Text("Recent activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
@@ -230,7 +226,7 @@ fun EmotionalWeatherOverlay(events: List<TimelineEvent>, storyMode: Boolean) {
 }
 
 @Composable
-fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> Unit, onLongPress: () -> Unit) {
+fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> Unit) {
   val dateFormat = SimpleDateFormat("MMMM dd", Locale.getDefault())
   val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
   val eventIcon = when (event.eventType) {
@@ -255,7 +251,7 @@ fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> U
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() }) },
+      .clickable(onClick = onClick),
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = PureWhite),
     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -402,24 +398,6 @@ fun GrowthSummaryCard(summary: String, onClose: () -> Unit) {
         style = MaterialTheme.typography.bodySmall,
         color = QuietCharcoal.copy(alpha = 0.7f)
       )
-    }
-  }
-}
-
-@Composable
-fun CompanionReactionOverlay(reaction: CompanionReaction, onDismiss: () -> Unit) {
-  val scale by animateFloatAsState(targetValue = 1f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "reaction_scale")
-  val alpha by animateFloatAsState(targetValue = 0f, animationSpec = tween(1500, delayMillis = 500), label = "reaction_alpha")
-  if (alpha > 0.01f) {
-    Box(modifier = Modifier.fillMaxSize().background(QuietCharcoal.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-      Box(modifier = Modifier.scale(scale).alpha(alpha), contentAlignment = Alignment.Center) {
-        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
-          Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(when (reaction) { CompanionReaction.SMILE -> "😊"; CompanionReaction.JUMP -> "🎉"; CompanionReaction.WAG_TAIL -> "💨"; CompanionReaction.WAVE -> "👋"; CompanionReaction.HEART -> "❤️"; CompanionReaction.SUPPORTIVE -> "🤗"; CompanionReaction.PROUD -> "🥰"; CompanionReaction.REFLECTIVE -> "🤔"; CompanionReaction.CELEBRATORY -> "🎉" }, style = MaterialTheme.typography.displayLarge, fontSize = 64.sp)
-            Text(when (reaction) { CompanionReaction.SMILE -> "Such a happy moment!"; CompanionReaction.JUMP -> "A little burst of joy!"; CompanionReaction.WAG_TAIL -> "I'm glad we're together!"; CompanionReaction.WAVE -> "Hello, friend!"; CompanionReaction.HEART -> "You matter."; CompanionReaction.SUPPORTIVE -> "I'm here with you through this."; CompanionReaction.PROUD -> "I'm so proud of your growth!"; CompanionReaction.REFLECTIVE -> "This moment shaped who you are."; CompanionReaction.CELEBRATORY -> "You've come so far!" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
-          }
-        }
-      }
     }
   }
 }
