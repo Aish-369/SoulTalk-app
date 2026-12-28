@@ -17,7 +17,7 @@ concurrency:
 jobs:
   android:
     name: Android assemble and unit tests
-    runs-on: ubuntu-22.04
+    runs-on: macos-14
     timeout-minutes: 35
     steps:
       - name: Check out source
@@ -40,8 +40,6 @@ jobs:
 
       - name: Run 3D WebView instrumentation test
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
