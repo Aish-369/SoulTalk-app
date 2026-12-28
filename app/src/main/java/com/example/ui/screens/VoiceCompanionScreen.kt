@@ -1526,3 +1526,16 @@ fun SoulTalkVoiceCompanionScreen(
                               strokeWidth = 2.dp.toPx()
                             )
                           }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
