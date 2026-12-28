@@ -1067,72 +1067,83 @@ async function startServer() {
     res.json({ success: true, message: 'Companion selected successfully.' });
   });
 
-  app.get(['/api/companion/status', '/companion/status'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.get(['/api/companion/status', '/companion/status'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
+    const [breathing, moods, chats, voice, memories] = await Promise.all([
+      dbService.getBreathingStats(currentUser.id),
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getChatHistory(currentUser.id, 100),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getMemories(currentUser.id)
+    ]);
+    const level = Math.floor(breathing.totalXp / 50) + 1;
+    const xp = breathing.totalXp % 50;
+    const activityCount = moods.length + chats.filter((item) => item.role === 'user').length + voice.length + breathing.totalSessions + memories.length;
+    const stage = level >= 10 ? 'Divine Protector' : level >= 6 ? 'Teen Guardian' : level >= 3 ? 'Adolescent Companion' : 'Baby Companion';
     res.json({
       companion_name: currentUser.companion_name || 'Wolfie',
       companion_type: currentUser.companion_type || 'wolfie',
-      level: 3,
-      xp: 120,
-      stage: 'Gentle Companion',
-      mood: 'supportive',
-      friendship_level: 'Deep Sanctuary Bond',
-      today_activity: 'Active & Listening'
+      level,
+      xp,
+      stage,
+      mood: moods[0]?.emotion || moods[0]?.mood || 'Not recorded',
+      friendship_level: activityCount === 0 ? 'New companion' : activityCount < 10 ? 'Getting to know each other' : activityCount < 50 ? 'Growing together' : 'Established companion',
+      today_activity: `${activityCount} saved activities`
     });
   });
 
-  app.post(['/api/companion/update', '/companion/update'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    const { level = 1, xp = 0, stage = 'Companion' } = req.body;
-    res.json({
-      success: true,
-      new_level: level,
-      new_xp: xp,
-      new_stage: stage
-    });
+  app.post(['/api/companion/update', '/companion/update'], requireAuth, async (_req: AuthenticatedRequest, res) => {
+    return res.status(501).json({ error: 'Companion progress is derived from saved activity and cannot be manually overwritten.' });
   });
 
-  app.get(['/api/companion/achievements', '/companion/achievements'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.get(['/api/companion/achievements', '/companion/achievements'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
+    const [moods, voice, breathing] = await Promise.all([
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getBreathingHistory(currentUser.id, 100)
+    ]);
     const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json([
+    const achievements = [
       {
         id: 'first_reflection',
         user_id: numericUserId,
         achievement_name: 'First Reflection',
-        description: 'Complete your first mindful check-in',
+        description: 'Save your first mood check-in.',
         icon: '🌱',
-        unlocked: true,
-        unlocked_at: Date.now() - 86400000,
-        progress: 1,
+        unlocked: moods.length > 0,
+        unlocked_at: moods.length > 0 ? moods[moods.length - 1].created_at : null,
+        progress: Math.min(moods.length, 1),
         max_progress: 1
       },
       {
-        id: 'breath_master',
+        id: 'first_voice_reflection',
         user_id: numericUserId,
-        achievement_name: 'Calm Sanctuary Breather',
-        description: 'Completed 3 box breathing cycles',
-        icon: '🌬️',
-        unlocked: true,
-        unlocked_at: Date.now() - 43200000,
-        progress: 3,
-        max_progress: 3
+        achievement_name: 'First Voice Reflection',
+        description: 'Save your first voice reflection.',
+        icon: '🎙️',
+        unlocked: voice.length > 0,
+        unlocked_at: voice.length > 0 ? voice[voice.length - 1].created_at : null,
+        progress: Math.min(voice.length, 1),
+        max_progress: 1
       },
       {
-        id: 'weekly_streak',
+        id: 'first_breathing_session',
         user_id: numericUserId,
-        achievement_name: 'Resilient Soul',
-        description: 'Maintained 5 days of emotional check-ins',
-        icon: '🌟',
-        unlocked: false,
-        unlocked_at: null,
-        progress: 3,
-        max_progress: 5
+        achievement_name: 'First Breathing Session',
+        description: 'Complete and save your first breathing session.',
+        icon: '🌬️',
+        unlocked: breathing.length > 0,
+        unlocked_at: breathing.length > 0 ? breathing[breathing.length - 1].created_at : null,
+        progress: Math.min(breathing.length, 1),
+        max_progress: 1
       }
-    ]);
+    ];
+    res.json(achievements);
   });
 
-  app.post(['/api/companion/customize', '/companion/customize'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    res.json({ success: true, message: 'Customization updated successfully.' });
+  app.post(['/api/companion/customize', '/companion/customize'], requireAuth, async (_req: AuthenticatedRequest, res) => {
+    return res.status(501).json({ error: 'Remote companion customization is not available yet; no changes were saved.' });
   });
 
   // ==========================================
@@ -1512,7 +1523,7 @@ async function startServer() {
   });
 
   // Profile & Settings (User-Scoped)
-  app.get(['/api/profile', '/profile'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.get(['/api/profile', '/profile'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
     const chats = await dbService.getChatHistory(currentUser.id, 100);
     const moods = await dbService.getMoodLogs(currentUser.id, 100);
@@ -1533,7 +1544,7 @@ async function startServer() {
     });
   });
 
-  app.put(['/api/profile/update', '/profile/update'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.put(['/api/profile/update', '/profile/update'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
     const { name, companion_name, companion_type, personality_type, language } = req.body;
     const updated = await dbService.updateUserProfile(currentUser.id, {
@@ -1550,19 +1561,14 @@ async function startServer() {
     });
   });
 
-  app.get(['/api/settings', '/settings'], (req, res) => {
-    res.json({
-      notifications_enabled: true,
-      ai_memory_enabled: true,
-      voice_enabled: true,
-      ai_tone: 'Gentle Friend',
-      theme: 'light',
-      language: 'en'
-    });
+  app.get(['/api/settings', '/settings'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const settings = await dbService.getUserSettings(currentUser.id);
+    res.json(settings);
   });
 
   // Data & Account Deletion (GDPR / CCPA Right To Be Forgotten)
-  app.delete(['/api/data/delete', '/data/delete', '/api/profile/delete'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.delete(['/api/data/delete', '/data/delete', '/api/profile/delete'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
     await dbService.deleteUserData(currentUser.id);
     res.json({
