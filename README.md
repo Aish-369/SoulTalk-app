@@ -19,6 +19,31 @@ SoulTalk is an AI-powered mental wellness companion that combines conversational
 
 ---
 
+## Android release build
+
+The CI pipeline builds both the debug APK and the release variant. Unless all signing inputs are supplied, the release artifact is intentionally **unsigned**; CI never creates, commits, or fabricates a keystore.
+
+To produce a signed release locally, provide these environment variables securely in your build environment:
+
+- `KEYSTORE_PATH`: path to your private upload keystore
+- `STORE_PASSWORD`: keystore password
+- `KEY_ALIAS`: upload key alias
+- `KEY_PASSWORD`: upload key password
+
+Then run:
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+Never commit keystores or passwords. The repository ignores `*.jks`, `*.keystore`, and `local.properties`.
+
+### Before public Play Store distribution
+
+The current Android `applicationId` and Kotlin namespace are still `com.example`. Choose a permanent, globally unique reverse-domain application ID before publishing. Changing it later creates a different Android app identity and can affect updates, sign-in configuration, deep links, and integrations. It is intentionally not guessed or changed automatically.
+
+Google Sign-In also remains unconfigured until the app owner supplies the intended OAuth client ID and matching package/SHA-1 configuration.
+
 ## 📌 Overview
 
 Mental wellness support is not always immediately accessible. Many people hesitate to express their emotions because of fear of judgment, loneliness, or the lack of someone available to listen.
