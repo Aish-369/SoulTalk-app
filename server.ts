@@ -12,6 +12,7 @@ import { searchPgvectorRAG, verifyNeonDatabase, getPostgresPool } from './server
 import { checkCrisis, detectEmotionAdvanced, HELPLINE_RESOURCES, CrisisLevel } from './server/safetyEngine';
 import { checkOllamaAvailability, queryOllamaChat } from './server/ollamaClient';
 import { dbService, DbUser } from './server/db';
+import { buildUserInsights } from './server/userInsights';
 import { analyzeEmotionalState } from './server/emotionalStateEngine';
 import { routeConversation } from './server/conversationRouter';
 import { buildSoulTalkSystemPrompt } from './server/responsePolicy';
@@ -1041,19 +1042,15 @@ async function startServer() {
     })));
   });
 
-  app.get(['/api/insights', '/insights'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    res.json({
-      weekly_summary: "Tujha emotional graph ya athavdyat steady aani positive hoto. Tu anxiety var control thevnyasathi changle prayatna keles.",
-      achievements: ["Checked in consistently with SoulTalk", "Completed calming breathwork", "Logged reflections mindfully"],
-      growth_areas: ["Balancing work-life deadlines", "Consistent sleep cycle"],
-      personalized_encouragement: "Tu khup resilient ahes. Har ek divas tu pudhe jatoy, aani Wolfie nehmi tujhya sobat ahe. 🤍",
-      insights: ["Confidence improved after grounding breathing", "Regular check-ins help lighten mental weight"],
-      most_common_emotion: "Calm",
-      best_day_of_week: "Friday",
-      most_positive_time: "Morning (9:00 AM)",
-      stress_triggers: "Exam and work deadlines",
-      mood_improvement_factors: "Warm check-ins and somatic breathing"
-    });
+  app.get(['/api/insights', '/insights'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const [moods, chats, voiceReflections, breathingSessions] = await Promise.all([
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getChatHistory(currentUser.id, 200),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getBreathingHistory(currentUser.id, 100)
+    ]);
+    res.json(buildUserInsights({ moods, chats, voiceReflections, breathingSessions }));
   });
 
   // ==========================================
@@ -1070,72 +1067,87 @@ async function startServer() {
     res.json({ success: true, message: 'Companion selected successfully.' });
   });
 
-  app.get(['/api/companion/status', '/companion/status'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.get(['/api/companion/status', '/companion/status'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
+    const [breathing, moods, chats, voice, memories] = await Promise.all([
+      dbService.getBreathingStats(currentUser.id),
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getChatHistory(currentUser.id, 100),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getMemories(currentUser.id)
+    ]);
+    const level = Math.floor(breathing.totalXp / 50) + 1;
+    const xp = breathing.totalXp % 50;
+    const activityCount = moods.length + chats.filter((item) => item.role === 'user').length + voice.length + breathing.totalSessions + memories.length;
+    const todayStart = Math.floor(Date.now() / 86400000) * 86400000;
+    const todayActivityCount = [...moods, ...chats.filter((item) => item.role === 'user'), ...voice, ...memories]
+      .filter((item) => Number(item.created_at) >= todayStart).length
+      + (await dbService.getBreathingHistory(currentUser.id, 100)).filter((item) => Number(item.created_at) >= todayStart).length;
+    const stage = level >= 10 ? 'Divine Protector' : level >= 6 ? 'Teen Guardian' : level >= 3 ? 'Adolescent Companion' : 'Baby Companion';
     res.json({
       companion_name: currentUser.companion_name || 'Wolfie',
       companion_type: currentUser.companion_type || 'wolfie',
-      level: 3,
-      xp: 120,
-      stage: 'Gentle Companion',
-      mood: 'supportive',
-      friendship_level: 'Deep Sanctuary Bond',
-      today_activity: 'Active & Listening'
+      level,
+      xp,
+      stage,
+      mood: moods[0]?.emotion || moods[0]?.mood || 'Not recorded',
+      friendship_level: activityCount === 0 ? 'New companion' : activityCount < 10 ? 'Getting to know each other' : activityCount < 50 ? 'Growing together' : 'Established companion',
+      today_activity: todayActivityCount === 0 ? 'No saved activity today' : `${todayActivityCount} saved activities today`
     });
   });
 
-  app.post(['/api/companion/update', '/companion/update'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    const { level = 1, xp = 0, stage = 'Companion' } = req.body;
-    res.json({
-      success: true,
-      new_level: level,
-      new_xp: xp,
-      new_stage: stage
-    });
+  app.post(['/api/companion/update', '/companion/update'], requireAuth, async (_req: AuthenticatedRequest, res) => {
+    return res.status(501).json({ error: 'Companion progress is derived from saved activity and cannot be manually overwritten.' });
   });
 
-  app.get(['/api/companion/achievements', '/companion/achievements'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.get(['/api/companion/achievements', '/companion/achievements'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
+    const [moods, voice, breathing] = await Promise.all([
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getBreathingHistory(currentUser.id, 100)
+    ]);
     const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json([
+    const achievements = [
       {
         id: 'first_reflection',
         user_id: numericUserId,
         achievement_name: 'First Reflection',
-        description: 'Complete your first mindful check-in',
+        description: 'Save your first mood check-in.',
         icon: '🌱',
-        unlocked: true,
-        unlocked_at: Date.now() - 86400000,
-        progress: 1,
+        unlocked: moods.length > 0,
+        unlocked_at: moods.length > 0 ? moods[moods.length - 1].created_at : null,
+        progress: Math.min(moods.length, 1),
         max_progress: 1
       },
       {
-        id: 'breath_master',
+        id: 'first_voice_reflection',
         user_id: numericUserId,
-        achievement_name: 'Calm Sanctuary Breather',
-        description: 'Completed 3 box breathing cycles',
-        icon: '🌬️',
-        unlocked: true,
-        unlocked_at: Date.now() - 43200000,
-        progress: 3,
-        max_progress: 3
+        achievement_name: 'First Voice Reflection',
+        description: 'Save your first voice reflection.',
+        icon: '🎙️',
+        unlocked: voice.length > 0,
+        unlocked_at: voice.length > 0 ? voice[voice.length - 1].created_at : null,
+        progress: Math.min(voice.length, 1),
+        max_progress: 1
       },
       {
-        id: 'weekly_streak',
+        id: 'first_breathing_session',
         user_id: numericUserId,
-        achievement_name: 'Resilient Soul',
-        description: 'Maintained 5 days of emotional check-ins',
-        icon: '🌟',
-        unlocked: false,
-        unlocked_at: null,
-        progress: 3,
-        max_progress: 5
+        achievement_name: 'First Breathing Session',
+        description: 'Complete and save your first breathing session.',
+        icon: '🌬️',
+        unlocked: breathing.length > 0,
+        unlocked_at: breathing.length > 0 ? breathing[breathing.length - 1].created_at : null,
+        progress: Math.min(breathing.length, 1),
+        max_progress: 1
       }
-    ]);
+    ];
+    res.json(achievements);
   });
 
-  app.post(['/api/companion/customize', '/companion/customize'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    res.json({ success: true, message: 'Customization updated successfully.' });
+  app.post(['/api/companion/customize', '/companion/customize'], requireAuth, async (_req: AuthenticatedRequest, res) => {
+    return res.status(501).json({ error: 'Remote companion customization is not available yet; no changes were saved.' });
   });
 
   // ==========================================
@@ -1221,71 +1233,136 @@ async function startServer() {
   });
 
   // ==========================================
-  // TIMELINE ROUTES (ANDROID PARITY)
+  // TIMELINE ROUTES — REAL USER ACTIVITY ONLY
   // ==========================================
 
-  app.get(['/api/timeline', '/timeline'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    const currentUser = await resolveOrCreateUser(req);
-    const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json([
-      {
-        id: 1,
-        user_id: numericUserId,
-        title: 'Joined SoulTalk Sanctuary',
-        description: `Began emotional wellness journey with ${currentUser.companion_name || 'Wolfie'}`,
-        event_type: 'milestone',
-        icon: '🌱',
-        created_at: Date.now() - 86400000 * 5
-      },
-      {
-        id: 2,
-        user_id: numericUserId,
-        title: 'Calm Inhalation Breakthrough',
-        description: 'Successfully overcame evening stress with guided breathing',
-        event_type: 'growth',
-        icon: '🌬️',
-        created_at: Date.now() - 86400000 * 2
-      }
+  const buildTimelineEvents = async (userId: string) => {
+    const [moods, chats, voiceReflections, breathingSessions, memories] = await Promise.all([
+      dbService.getMoodLogs(userId, 100),
+      dbService.getChatHistory(userId, 100),
+      dbService.getVoiceReflections(userId, 100),
+      dbService.getBreathingHistory(userId, 100),
+      dbService.getMemories(userId)
     ]);
-  });
 
-  app.post(['/api/timeline/generate', '/timeline/generate'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    const currentUser = await resolveOrCreateUser(req);
-    const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json({
-      success: true,
-      events: [
-        {
-          id: 3,
-          user_id: numericUserId,
-          title: 'Emotional Awareness Milestone',
-          description: 'Identified personal stress triggers and practiced self-compassion',
-          event_type: 'insight',
-          icon: '✨',
-          created_at: Date.now()
-        }
-      ]
-    });
-  });
+    const emotionIcon = (emotion: string) => {
+      const value = (emotion || '').toLowerCase();
+      if (/(anx|worr|stress|fear)/.test(value)) return '😟';
+      if (/(sad|grief|low)/.test(value)) return '😔';
+      if (/(calm|peace)/.test(value)) return '😌';
+      if (/(happy|joy|hope|proud|reliev)/.test(value)) return '😊';
+      return '💭';
+    };
 
-  app.get(['/api/timeline/event/:id', '/timeline/event/:id'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    const currentUser = await resolveOrCreateUser(req);
-    const numericUserId = parseInt(String(currentUser.id).replace(/\D/g, '').slice(-8) || '1', 10);
-    res.json({
-      id: parseInt(req.params.id, 10) || 1,
+    const events = [
+      ...moods.map((m) => ({
+        source_id: m.id,
+        event_type: 'mood_checkin',
+        emotion: m.emotion || m.mood || '',
+        emotion_icon: emotionIcon(m.emotion || m.mood || ''),
+        title: 'Mood check-in',
+        description: [m.mood, m.notes].filter(Boolean).join(' — '),
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(m.created_at)
+      })),
+      ...chats.filter((c) => c.role === 'user').map((c) => ({
+        source_id: c.id,
+        event_type: 'chat',
+        emotion: c.emotion || '',
+        emotion_icon: emotionIcon(c.emotion || ''),
+        title: 'Conversation with Wolfie',
+        description: 'You sent a message to your companion.',
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(c.created_at)
+      })),
+      ...voiceReflections.map((v) => ({
+        source_id: v.id,
+        event_type: 'voice_reflection',
+        emotion: v.emotion || '',
+        emotion_icon: emotionIcon(v.emotion || ''),
+        title: 'Voice reflection',
+        description: 'You saved a voice reflection.',
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(v.created_at)
+      })),
+      ...breathingSessions.map((b) => ({
+        source_id: b.id,
+        event_type: 'breathing_session',
+        emotion: '',
+        emotion_icon: '🌬️',
+        title: 'Breathing session',
+        description: `Completed ${b.session_type} breathing for ${Math.max(0, Number(b.duration) || 0)} seconds.`,
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(b.created_at)
+      })),
+      ...memories.map((m) => ({
+        source_id: m.id,
+        event_type: 'memory',
+        emotion: '',
+        emotion_icon: m.icon || '🌱',
+        title: m.title,
+        description: m.description,
+        ai_reflection: '',
+        emotional_weather: '',
+        created_at: Number(m.created_at)
+      }))
+    ].filter((event) => Number.isFinite(event.created_at) && event.created_at > 0)
+      .sort((a, b) => b.created_at - a.created_at)
+      .slice(0, 100);
+
+    const numericUserId = parseInt(String(userId).replace(/\D/g, '').slice(-8) || '1', 10);
+    return events.map((event, index) => ({
+      id: index + 1,
       user_id: numericUserId,
-      title: 'Sanctuary Reflection',
-      description: 'Logged emotional reflection with SoulTalk companion',
-      event_type: 'reflection',
-      icon: '💙',
-      created_at: Date.now()
-    });
+      event_type: event.event_type,
+      emotion: event.emotion,
+      emotion_icon: event.emotion_icon,
+      title: event.title,
+      description: event.description,
+      ai_reflection: event.ai_reflection,
+      emotional_weather: event.emotional_weather,
+      created_at: event.created_at
+    }));
+  };
+
+  app.get(['/api/timeline', '/timeline'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    res.json(await buildTimelineEvents(currentUser.id));
   });
 
-  app.get(['/api/timeline/growth-summary', '/timeline/growth-summary'], optionalAuth, async (req: AuthenticatedRequest, res) => {
-    res.json({
-      summary: "Ya mahinyat tu stress handle karnyachi navin paddhat shiklis aani regular check-ins mule emotional clarity milali. Wolfie tujhyasobat ya journey madhe proud ahe. 🌟"
-    });
+  app.post(['/api/timeline/generate', '/timeline/generate'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    res.json({ success: true, events: await buildTimelineEvents(currentUser.id) });
+  });
+
+  app.get(['/api/timeline/event/:id', '/timeline/event/:id'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const requestedId = Number.parseInt(req.params.id, 10);
+    const events = await buildTimelineEvents(currentUser.id);
+    const event = events.find((item) => item.id === requestedId);
+    if (!event) return res.status(404).json({ error: 'Timeline event not found.' });
+    return res.json(event);
+  });
+
+  app.get(['/api/timeline/growth-summary', '/timeline/growth-summary'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const [moods, chats, voiceReflections, breathingSessions, memories] = await Promise.all([
+      dbService.getMoodLogs(currentUser.id, 100),
+      dbService.getChatHistory(currentUser.id, 100),
+      dbService.getVoiceReflections(currentUser.id, 100),
+      dbService.getBreathingHistory(currentUser.id, 100),
+      dbService.getMemories(currentUser.id)
+    ]);
+    const userMessages = chats.filter((message) => message.role === 'user').length;
+    const activityCount = moods.length + userMessages + voiceReflections.length + breathingSessions.length + memories.length;
+    const summary = activityCount === 0
+      ? ''
+      : `Your saved activity includes ${moods.length} mood check-ins, ${userMessages} messages to Wolfie, ${voiceReflections.length} voice reflections, ${breathingSessions.length} breathing sessions, and ${memories.length} saved memories. This is an activity summary, not a clinical assessment.`;
+    res.json({ summary });
   });
 
   // ==========================================
@@ -1300,33 +1377,38 @@ async function startServer() {
     ]);
 
     const emotionCounts: Record<string, number> = {};
-    for (const m of moods) {
-      emotionCounts[m.emotion] = (emotionCounts[m.emotion] || 0) + 1;
+    for (const mood of moods) {
+      const emotion = (mood.emotion || mood.mood || '').trim();
+      if (emotion) emotionCounts[emotion] = (emotionCounts[emotion] || 0) + 1;
     }
-    for (const c of chats) {
-      if (c.role === 'user') {
-        emotionCounts[c.emotion] = (emotionCounts[c.emotion] || 0) + 1;
+    for (const chat of chats) {
+      if (chat.role === 'user' && chat.emotion?.trim()) {
+        emotionCounts[chat.emotion] = (emotionCounts[chat.emotion] || 0) + 1;
       }
     }
 
     const topEmotions = Object.entries(emotionCounts)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
-      .map(([e]) => e);
+      .map(([emotion]) => emotion);
 
     const averageScore = moods.length > 0
-      ? Math.round(moods.reduce((acc, m) => acc + (m.score || 50), 0) / moods.length)
+      ? Math.round(moods.reduce((total, mood) => total + Number(mood.score || 0), 0) / moods.length)
       : 0;
+    const userMessageCount = chats.filter((chat) => chat.role === 'user').length;
+    const hasActivity = moods.length > 0 || userMessageCount > 0;
 
     res.json({
       total_entries: moods.length,
       average_score: averageScore,
-      primary_emotion: topEmotions[0] || 'Neutral',
-      emotional_trends: topEmotions.length > 0 ? topEmotions : ["Calm", "Peaceful", "Focused"],
-      stability_score: averageScore || 85,
-      top_emotions: topEmotions.length > 0 ? topEmotions : ["Calm", "Hopeful", "Grateful"],
+      primary_emotion: topEmotions[0] || '',
+      emotional_trends: topEmotions,
+      stability_score: moods.length > 0 ? averageScore : 0,
+      top_emotions: topEmotions,
       total_checkins: moods.length,
-      monthly_summary: `Consistent emotional resilience and healthy boundary development observed throughout ${moods.length} check-ins and reflections.`
+      monthly_summary: hasActivity
+        ? `Based on ${moods.length} saved mood check-ins and ${userMessageCount} user messages. These records describe activity and are not a clinical assessment.`
+        : ''
     });
   });
 
@@ -1445,11 +1527,29 @@ async function startServer() {
   });
 
   // Profile & Settings (User-Scoped)
-  app.get(['/api/profile', '/profile'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.get(['/api/profile', '/profile'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
-    const chats = await dbService.getChatHistory(currentUser.id, 100);
-    const moods = await dbService.getMoodLogs(currentUser.id, 100);
-
+    const [chats, moods, breathing, voice, memories, breathingStats] = await Promise.all([
+      dbService.getChatHistory(currentUser.id, 500),
+      dbService.getMoodLogs(currentUser.id, 500),
+      dbService.getBreathingHistory(currentUser.id, 500),
+      dbService.getVoiceReflections(currentUser.id, 500),
+      dbService.getMemories(currentUser.id),
+      dbService.getBreathingStats(currentUser.id)
+    ]);
+    const activityDays = new Set<number>();
+    for (const item of [...chats, ...moods, ...breathing, ...voice, ...memories]) {
+      const timestamp = Number(item.created_at);
+      if (Number.isFinite(timestamp) && timestamp > 0) activityDays.add(Math.floor(timestamp / 86400000));
+    }
+    let streakDays = 0;
+    let dayCursor = Math.floor(Date.now() / 86400000);
+    if (!activityDays.has(dayCursor)) dayCursor -= 1;
+    while (activityDays.has(dayCursor)) {
+      streakDays += 1;
+      dayCursor -= 1;
+    }
+    const level = Math.floor(breathingStats.totalXp / 50) + 1;
     res.json({
       id: currentUser.id,
       name: currentUser.name,
@@ -1458,15 +1558,18 @@ async function startServer() {
       companion_type: currentUser.companion_type,
       personality_type: currentUser.personality_type,
       language: currentUser.language,
-      level: 4,
-      xp: 350,
-      streak_days: 7,
-      total_conversations: chats.length,
-      total_mood_logs: moods.length
+      level,
+      xp: breathingStats.totalXp % 50,
+      streak_days: streakDays,
+      total_conversations: chats.filter((message) => message.role === 'user').length,
+      total_mood_logs: moods.length,
+      total_voice_reflections: voice.length,
+      total_breathing_sessions: breathing.length,
+      total_memories: memories.length
     });
   });
 
-  app.put(['/api/profile/update', '/profile/update'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.put(['/api/profile/update', '/profile/update'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
     const { name, companion_name, companion_type, personality_type, language } = req.body;
     const updated = await dbService.updateUserProfile(currentUser.id, {
@@ -1483,19 +1586,14 @@ async function startServer() {
     });
   });
 
-  app.get(['/api/settings', '/settings'], (req, res) => {
-    res.json({
-      notifications_enabled: true,
-      ai_memory_enabled: true,
-      voice_enabled: true,
-      ai_tone: 'Gentle Friend',
-      theme: 'light',
-      language: 'en'
-    });
+  app.get(['/api/settings', '/settings'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    const currentUser = await resolveOrCreateUser(req);
+    const settings = await dbService.getUserSettings(currentUser.id);
+    res.json(settings);
   });
 
   // Data & Account Deletion (GDPR / CCPA Right To Be Forgotten)
-  app.delete(['/api/data/delete', '/data/delete', '/api/profile/delete'], optionalAuth, async (req: AuthenticatedRequest, res) => {
+  app.delete(['/api/data/delete', '/data/delete', '/api/profile/delete'], requireAuth, async (req: AuthenticatedRequest, res) => {
     const currentUser = await resolveOrCreateUser(req);
     await dbService.deleteUserData(currentUser.id);
     res.json({

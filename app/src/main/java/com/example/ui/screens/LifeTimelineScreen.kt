@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,17 +21,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.database.UserEntity
+import com.example.data.api.TimelineEventDto
 import com.example.data.repository.CompanionRepository
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -57,36 +56,26 @@ fun LifeTimelineScreen(
   var timelineEvents by remember { mutableStateOf<List<TimelineEvent>>(emptyList()) }
   var storyMode by remember { mutableStateOf(false) }
   var selectedEvent by remember { mutableStateOf<TimelineEvent?>(null) }
-  var companionReaction by remember { mutableStateOf<CompanionReaction?>(null) }
   var showGrowthSummary by remember { mutableStateOf(false) }
   var growthSummary by remember { mutableStateOf("") }
-  
-  LaunchedEffect(Unit) {
-    repository.userFlow.collect { user = it }
-    timelineEvents = generateTimelineEvents()
-  }
-  
-  val listState = rememberLazyListState()
-  val firstVisibleItemIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
-  
-  LaunchedEffect(firstVisibleItemIndex) {
-    if (timelineEvents.isNotEmpty() && firstVisibleItemIndex < timelineEvents.size) {
-      companionReaction = getCompanionReactionForEvent(timelineEvents[firstVisibleItemIndex])
-      delay(2000)
-      companionReaction = null
+  var isLoading by remember { mutableStateOf(true) }
+  var loadError by remember { mutableStateOf(false) }
+
+  LaunchedEffect(repository) {
+    user = repository.userFlow.first()
+    val events = repository.getTimelineRemote()
+    if (events == null) {
+      loadError = true
+    } else {
+      timelineEvents = events.mapNotNull { it.toTimelineEventOrNull() }
+      val summary = repository.getGrowthSummaryRemote().orEmpty()
+      growthSummary = summary
+      showGrowthSummary = summary.isNotBlank()
     }
+    isLoading = false
   }
-  
-  LaunchedEffect(listState) {
-    snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-      .collect { lastIndex ->
-        if (lastIndex != null && lastIndex >= timelineEvents.size - 1 && !showGrowthSummary) {
-          delay(500)
-          growthSummary = generateGrowthSummary(timelineEvents)
-          showGrowthSummary = true
-        }
-      }
-  }
+
+  val listState = rememberLazyListState()
   
   Scaffold(
     containerColor = CalmingBackground,
@@ -134,17 +123,22 @@ fun LifeTimelineScreen(
       
       LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(paddingValues), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         item { TimelineHeader(user) }
-        item { EmotionalWeatherOverlay(events = timelineEvents, storyMode = storyMode) }
+        if (isLoading) {
+          item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SageGreen) } }
+        } else if (loadError) {
+          item { Text("Your saved timeline could not be loaded. Check your connection and try again.", modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = QuietCharcoal) }
+        } else if (timelineEvents.isEmpty()) {
+          item { Text("Your timeline is empty. Your real check-ins, conversations, voice reflections and breathing sessions will appear here when you save them.", modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = QuietCharcoal) }
+        } else {
+          item { EmotionalWeatherOverlay(events = timelineEvents) }
+        }
         items(timelineEvents) { event ->
-          TimelineEventCard(event = event, storyMode = storyMode, onClick = { selectedEvent = event }, onLongPress = {
-            // Save as memory
-          })
+          TimelineEventCard(event = event, storyMode = storyMode, onClick = { selectedEvent = event })
         }
         if (showGrowthSummary) { item { GrowthSummaryCard(summary = growthSummary, onClose = { showGrowthSummary = false }) } }
         item { Spacer(modifier = Modifier.height(80.dp)) }
       }
       
-      companionReaction?.let { CompanionReactionOverlay(reaction = it, onDismiss = { companionReaction = null }) }
       selectedEvent?.let { EventDetailModal(event = it, onDismiss = { selectedEvent = null }) }
     }
   }
@@ -207,17 +201,17 @@ fun ParallaxBackground(scrollOffset: Float) {
 }
 
 @Composable
-fun EmotionalWeatherOverlay(events: List<TimelineEvent>, storyMode: Boolean) {
+fun EmotionalWeatherOverlay(events: List<TimelineEvent>) {
   Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = PureWhite), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
     Column(modifier = Modifier.padding(20.dp)) {
-      Text("Emotional Weather Journey", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
+      Text("Recent activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
       Spacer(modifier = Modifier.height(16.dp))
       if (events.isNotEmpty()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           events.take(5).forEachIndexed { index, event ->
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
               Surface(modifier = Modifier.size(40.dp), shape = CircleShape, color = SageGreen.copy(alpha = 0.3f)) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Text("☀️", style = MaterialTheme.typography.titleMedium) }
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Text(event.emotionIcon, style = MaterialTheme.typography.titleMedium) }
               }
               Spacer(modifier = Modifier.height(4.dp))
               Text(SimpleDateFormat("MMM dd", Locale.getDefault()).format(Date(event.date)), style = MaterialTheme.typography.bodySmall, color = QuietCharcoal.copy(alpha = 0.6f))
@@ -232,7 +226,7 @@ fun EmotionalWeatherOverlay(events: List<TimelineEvent>, storyMode: Boolean) {
 }
 
 @Composable
-fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> Unit, onLongPress: () -> Unit) {
+fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> Unit) {
   val dateFormat = SimpleDateFormat("MMMM dd", Locale.getDefault())
   val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
   val eventIcon = when (event.eventType) {
@@ -257,7 +251,7 @@ fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> U
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() }) },
+      .clickable(onClick = onClick),
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = PureWhite),
     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -302,24 +296,26 @@ fun TimelineEventCard(event: TimelineEvent, storyMode: Boolean, onClick: () -> U
           )
         }
         Text(
-          if (storyMode) event.aiReflection else event.description,
+          if (storyMode && event.aiReflection.isNotBlank()) event.aiReflection else event.description,
           style = MaterialTheme.typography.bodySmall,
           color = QuietCharcoal,
           lineHeight = 20.sp
         )
-        Surface(shape = RoundedCornerShape(10.dp), color = eventColor.copy(alpha = 0.12f)) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Text("☀️", fontSize = 12.sp)
-            Text(
-              event.emotionalWeather,
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Medium,
-              color = QuietCharcoal
-            )
+        if (event.emotion.isNotBlank()) {
+          Surface(shape = RoundedCornerShape(10.dp), color = eventColor.copy(alpha = 0.12f)) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(event.emotionIcon, fontSize = 12.sp)
+              Text(
+                event.emotion,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = QuietCharcoal
+              )
+            }
           }
         }
       }
@@ -347,14 +343,10 @@ fun EventDetailModal(event: TimelineEvent, onDismiss: () -> Unit) {
         }
         Text(event.description, style = MaterialTheme.typography.bodyLarge, color = QuietCharcoal, lineHeight = 24.sp)
         Divider(color = QuietCharcoal.copy(alpha = 0.1f))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("💭 AI Reflection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
-          Text(event.aiReflection, style = MaterialTheme.typography.bodyLarge, color = QuietCharcoal, lineHeight = 24.sp)
-        }
-        Surface(shape = RoundedCornerShape(12.dp), color = SageGlow) {
-          Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("☀️", style = MaterialTheme.typography.titleMedium)
-            Text(event.emotionalWeather, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
+        if (event.aiReflection.isNotBlank()) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("💭 AI Reflection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
+            Text(event.aiReflection, style = MaterialTheme.typography.bodyLarge, color = QuietCharcoal, lineHeight = 24.sp)
           }
         }
       }
@@ -401,68 +393,34 @@ fun GrowthSummaryCard(summary: String, onClose: () -> Unit) {
         lineHeight = 24.sp,
         letterSpacing = 0.3.sp
       )
-      Surface(shape = RoundedCornerShape(16.dp), color = SoftLavender.copy(alpha = 0.15f)) {
-        Row(
-          modifier = Modifier.padding(18.dp),
-          horizontalArrangement = Arrangement.spacedBy(14.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text("🐺", fontSize = 24.sp)
-          Text(
-            "I'm so proud of how far you've come on this journey.",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            color = QuietCharcoal,
-            lineHeight = 20.sp
-          )
-        }
-      }
+      Text(
+        "This summary is based only on activity saved in your account.",
+        style = MaterialTheme.typography.bodySmall,
+        color = QuietCharcoal.copy(alpha = 0.7f)
+      )
     }
   }
 }
 
-@Composable
-fun CompanionReactionOverlay(reaction: CompanionReaction, onDismiss: () -> Unit) {
-  val scale by animateFloatAsState(targetValue = 1f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "reaction_scale")
-  val alpha by animateFloatAsState(targetValue = 0f, animationSpec = tween(1500, delayMillis = 500), label = "reaction_alpha")
-  if (alpha > 0.01f) {
-    Box(modifier = Modifier.fillMaxSize().background(QuietCharcoal.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-      Box(modifier = Modifier.scale(scale).alpha(alpha), contentAlignment = Alignment.Center) {
-        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = PureWhite)) {
-          Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(when (reaction) { CompanionReaction.SMILE -> "😊"; CompanionReaction.JUMP -> "🎉"; CompanionReaction.WAG_TAIL -> "💨"; CompanionReaction.WAVE -> "👋"; CompanionReaction.HEART -> "❤️"; CompanionReaction.SUPPORTIVE -> "🤗"; CompanionReaction.PROUD -> "🥰"; CompanionReaction.REFLECTIVE -> "🤔"; CompanionReaction.CELEBRATORY -> "🎉" }, style = MaterialTheme.typography.displayLarge, fontSize = 64.sp)
-            Text(when (reaction) { CompanionReaction.SMILE -> "Such a happy moment!"; CompanionReaction.JUMP -> "A little burst of joy!"; CompanionReaction.WAG_TAIL -> "I'm glad we're together!"; CompanionReaction.WAVE -> "Hello, friend!"; CompanionReaction.HEART -> "You matter."; CompanionReaction.SUPPORTIVE -> "I'm here with you through this."; CompanionReaction.PROUD -> "I'm so proud of your growth!"; CompanionReaction.REFLECTIVE -> "This moment shaped who you are."; CompanionReaction.CELEBRATORY -> "You've come so far!" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
-          }
-        }
-      }
-    }
+private fun TimelineEventDto.toTimelineEventOrNull(): TimelineEvent? {
+  if (created_at <= 0L || title.isBlank()) return null
+  val type = when (event_type.lowercase()) {
+    "mood_checkin", "mood" -> TimelineEventType.JOURNAL_MOMENT
+    "chat" -> TimelineEventType.CHAT_BREAKTHROUGH
+    "voice_reflection", "voice" -> TimelineEventType.VOICE_REFLECTION
+    "breathing_session", "breathing" -> TimelineEventType.BREATHING_SESSION
+    "memory" -> TimelineEventType.FIRST_ENTRY
+    else -> return null
   }
-}
-
-fun generateTimelineEvents(): List<TimelineEvent> {
-  val now = System.currentTimeMillis()
-  val dayInMillis = 24 * 60 * 60 * 1000L
-  return listOf(
-    TimelineEvent(1, TimelineEventType.FIRST_ENTRY, now - 30 * dayInMillis, "Hopeful", "🌱", "First Entry", "You started your emotional wellness journey today.", "This was the beginning of something beautiful. You took the first step towards understanding yourself better.", "Sunny Mind"),
-    TimelineEvent(2, TimelineEventType.JOURNAL_MOMENT, now - 25 * dayInMillis, "Anxious", "😟", "Anxiety Moment", "You were worried about your final year project.", "Even in moments of worry, you showed courage by expressing your feelings. That vulnerability is strength.", "Cloudy Day"),
-    TimelineEvent(3, TimelineEventType.BREATHING_SESSION, now - 20 * dayInMillis, "Calm", "😌", "Breathing Session", "Completed a 10-minute breathing exercise.", "You found peace in the present moment. This practice became a cornerstone of your emotional toolkit.", "Sunny Mind"),
-    TimelineEvent(4, TimelineEventType.CHAT_BREAKTHROUGH, now - 15 * dayInMillis, "Relieved", "😊", "Chat Breakthrough", "Had a meaningful conversation about your stress.", "Opening up helped release the weight you were carrying. Connection is healing.", "Recovery Phase"),
-    TimelineEvent(5, TimelineEventType.VOICE_REFLECTION, now - 10 * dayInMillis, "Reflective", "🤔", "Voice Reflection", "Recorded your thoughts about the past week.", "Hearing your own voice helped you gain new perspective. Your wisdom is growing.", "Cloudy Day"),
-    TimelineEvent(6, TimelineEventType.EMOTIONAL_RECOVERY, now - 5 * dayInMillis, "Hopeful", "🌈", "Emotional Recovery", "You felt more balanced after journaling.", "This was a turning point. You learned that emotions pass and clarity returns.", "Recovery Phase"),
-    TimelineEvent(7, TimelineEventType.ACHIEVEMENT, now, "Proud", "🏆", "Achievement Unlocked", "Reached 1000 XP milestone!", "Your consistency has paid off. This achievement represents your commitment to emotional growth.", "Flourishing Period")
+  return TimelineEvent(
+    id = id,
+    eventType = type,
+    date = created_at,
+    emotion = emotion.ifBlank { "Recorded activity" },
+    emotionIcon = emotion_icon.ifBlank { "💭" },
+    title = title,
+    description = description,
+    aiReflection = ai_reflection,
+    emotionalWeather = emotional_weather
   )
-}
-
-fun getCompanionReactionForEvent(event: TimelineEvent): CompanionReaction {
-  return when (event.emotion.lowercase()) {
-    "happy", "relieved", "proud", "hopeful" -> CompanionReaction.SMILE
-    "anxious", "worried", "stressed" -> CompanionReaction.SUPPORTIVE
-    "calm", "peaceful" -> CompanionReaction.PROUD
-    "reflective", "thoughtful" -> CompanionReaction.REFLECTIVE
-    else -> CompanionReaction.CELEBRATORY
-  }
-}
-
-fun generateGrowthSummary(events: List<TimelineEvent>): String {
-  return "You have moved from frequent stress states to more balanced emotional patterns. Your journey shows remarkable resilience - from anxious moments about projects to finding peace through breathing exercises. Each step, whether journaling or voice reflection, has contributed to your emotional toolkit. You've learned that vulnerability is strength and that emotions pass. The companion has witnessed your growth from hopeful beginnings to flourishing periods. Keep nurturing this beautiful relationship with yourself."
 }

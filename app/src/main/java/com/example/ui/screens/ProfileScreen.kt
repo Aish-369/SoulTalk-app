@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.database.UserEntity
 import com.example.data.database.CompanionProgressEntity
+import com.example.data.api.ProfileInsightsResponse
 import com.example.data.repository.CompanionRepository
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -84,27 +85,20 @@ fun ProfileScreen(
   var progress by remember { mutableStateOf<CompanionProgressEntity?>(null) }
   var selectedAITone by remember { mutableStateOf(AITone.GENTLE_FRIEND) }
   var selectedLanguage by remember { mutableStateOf(AppLanguage.ENGLISH) }
-  var notificationsEnabled by remember { mutableStateOf(true) }
   var aiMemoryEnabled by remember { mutableStateOf(true) }
   var showDeleteConfirmation by remember { mutableStateOf(false) }
   var showExportDialog by remember { mutableStateOf(false) }
+  var profileInsights by remember { mutableStateOf<ProfileInsightsResponse?>(null) }
+  var moodLogCount by remember { mutableStateOf<Int?>(null) }
+  var messageCount by remember { mutableStateOf<Int?>(null) }
+  var voiceSessionCount by remember { mutableStateOf<Int?>(null) }
+  var breathingSessionCount by remember { mutableStateOf<Int?>(null) }
   
   // Load data
   LaunchedEffect(Unit) {
     repository.userFlow.collect { userData ->
       user = userData
-      selectedAITone = when (userData?.personality_type) {
-        "Gentle Friend" -> AITone.GENTLE_FRIEND
-        "Calm Listener" -> AITone.CALM_LISTENER
-        "Motivational Coach" -> AITone.MOTIVATIONAL_COACH
-        else -> AITone.GENTLE_FRIEND
-      }
-      selectedLanguage = when (userData?.language) {
-        "hi" -> AppLanguage.HINDI
-        "mr" -> AppLanguage.MARATHI
-        "auto" -> AppLanguage.AUTO_DETECT
-        else -> AppLanguage.ENGLISH
-      }
+
     }
   }
   
@@ -113,7 +107,33 @@ fun ProfileScreen(
       progress = progressData
     }
   }
+
+  LaunchedEffect(Unit) {
+    repository.getUserPreferencesFlow().collect { preferences ->
+      selectedAITone = when (preferences?.ai_tone) {
+        "Gentle Friend" -> AITone.GENTLE_FRIEND
+        "Calm Listener" -> AITone.CALM_LISTENER
+        "Motivational Coach" -> AITone.MOTIVATIONAL_COACH
+        else -> AITone.GENTLE_FRIEND
+      }
+      selectedLanguage = when (preferences?.language) {
+        "hi" -> AppLanguage.HINDI
+        "mr" -> AppLanguage.MARATHI
+        "auto" -> AppLanguage.AUTO_DETECT
+        else -> AppLanguage.ENGLISH
+      }
+      aiMemoryEnabled = preferences?.ai_memory_enabled ?: true
+    }
+  }
   
+  LaunchedEffect(Unit) {
+    profileInsights = repository.getProfileInsightsRemote()
+    moodLogCount = runCatching { repository.getMoodHistory().size }.getOrNull()
+    messageCount = runCatching { repository.getChatHistory().count { it.role == "user" } }.getOrNull()
+    voiceSessionCount = runCatching { repository.getVoiceHistory().size }.getOrNull()
+    breathingSessionCount = runCatching { repository.getBreathingHistoryRemote().size }.getOrNull()
+  }
+
   Scaffold(
     containerColor = CalmingBackground,
     topBar = {
@@ -129,11 +149,6 @@ fun ProfileScreen(
         navigationIcon = {
           IconButton(onClick = onNavigateBack) {
             Icon(Icons.Default.ArrowBack, "Back", tint = SageGreen, modifier = Modifier.size(24.dp))
-          }
-        },
-        actions = {
-          IconButton(onClick = { /* Settings */ }) {
-            Icon(Icons.Default.MoreVert, "More", tint = SageGreen, modifier = Modifier.size(24.dp))
           }
         },
         colors = TopAppBarDefaults.topAppBarColors(
@@ -158,14 +173,14 @@ fun ProfileScreen(
       
       // Emotional Snapshot
       item {
-        EmotionalSnapshot()
+        EmotionalSnapshot(profileInsights)
       }
       
       // AI Personality Settings
       item {
         AIPersonalitySettings(
           selectedTone = selectedAITone,
-          onToneChanged = { selectedAITone = it }
+          onToneChanged = { tone -> selectedAITone = tone; scope.launch { repository.updateAITone(tone.displayName) } }
         )
       }
       
@@ -173,18 +188,18 @@ fun ProfileScreen(
       item {
         LanguageSettings(
           selectedLanguage = selectedLanguage,
-          onLanguageChanged = { selectedLanguage = it }
+          onLanguageChanged = { language -> selectedLanguage = language; scope.launch { repository.updateLanguage(language.code) } }
         )
       }
       
       // Emotional Insights
       item {
-        EmotionalInsights()
+        EmotionalInsights(profileInsights)
       }
       
       // Activity Stats
       item {
-        ActivityStats()
+        ActivityStats(moodLogCount, messageCount, voiceSessionCount, breathingSessionCount)
       }
       
       // Companion Connection
@@ -198,7 +213,7 @@ fun ProfileScreen(
           onDeleteData = { showDeleteConfirmation = true },
           onExportData = { showExportDialog = true },
           aiMemoryEnabled = aiMemoryEnabled,
-          onAiMemoryToggle = { aiMemoryEnabled = it }
+          onAiMemoryToggle = { enabled -> aiMemoryEnabled = enabled; scope.launch { repository.updateAiMemoryEnabled(enabled) } }
         )
       }
       
@@ -262,8 +277,8 @@ fun ProfileScreen(
 @Composable
 fun ProfileHeader(user: UserEntity?, progress: CompanionProgressEntity?) {
   val userName = user?.name ?: "User"
-  val companionName = user?.companion_name ?: "Mochi"
-  val companionType = user?.companion_type ?: "mochi_cat"
+  val companionName = user?.companion_name ?: "Wolfie"
+  val companionType = user?.companion_type ?: "wolfie_guardian"
   val level = progress?.level ?: 1
   
   Card(
@@ -342,61 +357,26 @@ fun ProfileHeader(user: UserEntity?, progress: CompanionProgressEntity?) {
 }
 
 @Composable
-fun EmotionalSnapshot() {
+fun EmotionalSnapshot(insights: ProfileInsightsResponse?) {
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.cardColors(
-      containerColor = PureWhite
-    ),
+    colors = CardDefaults.cardColors(containerColor = PureWhite),
     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
   ) {
-    Column(
-      modifier = Modifier.padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = "🌤",
-          style = MaterialTheme.typography.titleLarge
-        )
-        Text(
-          text = "Emotional Snapshot",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = QuietCharcoal
-        )
+    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("🌤", style = MaterialTheme.typography.titleLarge)
+        Text("Emotional Snapshot", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
       }
-      
-      // Trend visualization
-      Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-      ) {
-        Text(
-          text = "Mostly Calm Week",
-          style = MaterialTheme.typography.bodyLarge,
-          fontWeight = FontWeight.Medium,
-          color = QuietCharcoal
-        )
-        
-        // Simple trend bars
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          TrendBar(label = "Calm", value = 0.7f, color = SageGreen, modifier = Modifier.weight(1f))
-          TrendBar(label = "Happy", value = 0.5f, color = SoftSkyBlue, modifier = Modifier.weight(1f))
-          TrendBar(label = "Stress", value = 0.2f, color = SoftLavender, modifier = Modifier.weight(1f))
+      val emotions = insights?.emotional_trends.orEmpty()
+      if (emotions.isEmpty()) {
+        Text("No saved mood pattern is available yet.", style = MaterialTheme.typography.bodyMedium, color = QuietCharcoal.copy(alpha = 0.7f))
+      } else {
+        Text("Most frequently recorded emotions", style = MaterialTheme.typography.bodyMedium, color = QuietCharcoal)
+        emotions.forEach { emotion ->
+          Text("• $emotion", style = MaterialTheme.typography.bodyMedium, color = SageGreen)
         }
-        
-        Text(
-          text = "Small stress peaks shown gently",
-          style = MaterialTheme.typography.bodySmall,
-          color = QuietCharcoal.copy(alpha = 0.6f)
-        )
       }
     }
   }
@@ -633,61 +613,28 @@ fun LanguageOption(language: AppLanguage, isSelected: Boolean, onClick: () -> Un
 }
 
 @Composable
-fun EmotionalInsights() {
+fun EmotionalInsights(insights: ProfileInsightsResponse?) {
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.cardColors(
-      containerColor = PureWhite
-    ),
+    colors = CardDefaults.cardColors(containerColor = PureWhite),
     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
   ) {
-    Column(
-      modifier = Modifier.padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = "💡",
-          style = MaterialTheme.typography.titleLarge
-        )
-        Text(
-          text = "Emotional Insights",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = QuietCharcoal
-        )
+    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("💡", style = MaterialTheme.typography.titleLarge)
+        Text("Emotional Insights", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
       }
-      
-      Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-      ) {
-        // Top Emotion
-        InsightRow(
-          label = "Top Emotion",
-          value = "Anxiety (but decreasing)",
-          icon = "📉",
-          color = SoftLavender
-        )
-        
-        // Stability Score
-        InsightRow(
-          label = "Stability Score",
-          value = "72%",
-          icon = "📊",
-          color = SageGreen
-        )
-        
-        // Monthly Trend
-        InsightRow(
-          label = "Monthly Trend",
-          value = "Improving",
-          icon = "📈",
-          color = SoftSkyBlue
-        )
+      if (insights == null) {
+        Text("Saved insights are currently unavailable. No estimates are shown.", style = MaterialTheme.typography.bodyMedium, color = QuietCharcoal.copy(alpha = 0.7f))
+      } else if (insights.top_emotions.isEmpty()) {
+        Text("Add mood check-ins to build an evidence-based emotional snapshot.", style = MaterialTheme.typography.bodyMedium, color = QuietCharcoal.copy(alpha = 0.7f))
+      } else {
+        InsightRow("Most recorded emotion", insights.top_emotions.first(), "💭", SoftLavender)
+        InsightRow("Average mood score", if (insights.stability_score > 0) "${insights.stability_score} / 100" else "Not available", "📊", SageGreen)
+        if (insights.monthly_summary.isNotBlank()) {
+          Text(insights.monthly_summary, style = MaterialTheme.typography.bodySmall, color = QuietCharcoal, lineHeight = 20.sp)
+        }
       }
     }
   }
@@ -731,49 +678,25 @@ fun InsightRow(label: String, value: String, icon: String, color: Color) {
 }
 
 @Composable
-fun ActivityStats() {
+fun ActivityStats(moodLogs: Int?, messages: Int?, voiceSessions: Int?, breathingSessions: Int?) {
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.cardColors(
-      containerColor = PureWhite
-    ),
+    colors = CardDefaults.cardColors(containerColor = PureWhite),
     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
   ) {
-    Column(
-      modifier = Modifier.padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = "📊",
-          style = MaterialTheme.typography.titleLarge
-        )
-        Text(
-          text = "Activity Stats",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = QuietCharcoal
-        )
+    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("📊", style = MaterialTheme.typography.titleLarge)
+        Text("Saved Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = QuietCharcoal)
       }
-      
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-      ) {
-        StatCard(icon = "😊", label = "Mood Logs", value = "24", color = SageGreen, modifier = Modifier.weight(1f))
-        StatCard(icon = "📝", label = "Journal Entries", value = "12", color = SoftSkyBlue, modifier = Modifier.weight(1f))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatCard("😊", "Mood Logs", moodLogs?.toString() ?: "—", SageGreen, Modifier.weight(1f))
+        StatCard("💬", "Messages", messages?.toString() ?: "—", SoftSkyBlue, Modifier.weight(1f))
       }
-      
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-      ) {
-        StatCard(icon = "🎙", label = "Voice Sessions", value = "6", color = SoftLavender, modifier = Modifier.weight(1f))
-        StatCard(icon = "🧘", label = "Breathing Sessions", value = "18", color = Color(0xFF81C784), modifier = Modifier.weight(1f))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatCard("🎙", "Voice Sessions", voiceSessions?.toString() ?: "—", SoftLavender, Modifier.weight(1f))
+        StatCard("🧘", "Breathing Sessions", breathingSessions?.toString() ?: "—", Color(0xFF81C784), Modifier.weight(1f))
       }
     }
   }
